@@ -196,6 +196,7 @@
     return sheet.filas.map((row, index) => ({
       title: firstValue(rowToFields(headers, row), ["NOMBRE BENEFICIARIO", "NOMBRE C/D", "DISTRIBUIDOR", "PROPIETARIO", "BENEFICIARIO"]) || (source + " · Registro " + (index + 1)),
       source,
+      moduleKey: source === "GLP" ? "glp" : (source.startsWith("CLDH") ? "cldh" : ""),
       fields: rowToFields(headers, row)
     }));
   }
@@ -207,6 +208,51 @@
       if (found) return found[1];
     }
     return "";
+  }
+
+  // Campos conservados en los datos, pero excluidos de la ficha visible.
+  // Las coordenadas se mantienen internamente para generar el enlace al mapa.
+  const HIDDEN_FIELDS = {
+    glp: ["CODIGO EXTERNO", "LATITUD X", "LONGITUD Y", "FECHA CREACION", "ARTICULO 43"],
+    cldh: ["CORREO ELECTRONICO", "COLUMNA 17"]
+  };
+
+  function visibleFields(record) {
+    const hidden = (HIDDEN_FIELDS[record.moduleKey || state.module] || []).map(normalize);
+    return Object.entries(record.fields || {}).filter(([key]) => !hidden.includes(normalize(key)));
+  }
+
+  function getCoordinate(fields, kind) {
+    const aliases = kind === "lat"
+      ? ["LATITUD", "LATITUD X", "LAT", "LATITUDE"]
+      : ["LONGITUD", "LONGITUD Y", "LON", "LNG", "LONGITUDE"];
+    for (const alias of aliases) {
+      const found = Object.entries(fields || {}).find(([key, value]) =>
+        normalize(key) === normalize(alias) && safeText(value) !== ""
+      );
+      if (found) {
+        const number = Number(safeText(found[1]).replace(",", "."));
+        if (Number.isFinite(number)) return number;
+      }
+    }
+    return null;
+  }
+
+  function mapUrl(record) {
+    const fields = record.fields || {};
+    const latitude = getCoordinate(fields, "lat");
+    const longitude = getCoordinate(fields, "lon");
+    if (latitude !== null && longitude !== null && latitude >= -90 && latitude <= 90 && longitude >= -180 && longitude <= 180) {
+      return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(latitude + "," + longitude);
+    }
+
+    const locationParts = [];
+    for (const key of ["UBICACION", "DIRECCION", "DIRECCION DEL ESTABLECIMIENTO", "PARROQUIA", "CANTON", "PROVINCIA"]) {
+      const value = firstValue(fields, [key]);
+      if (value && !locationParts.includes(value)) locationParts.push(value);
+    }
+    const place = locationParts.length ? locationParts.join(", ") : (record.title || "");
+    return place ? "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(place) : "";
   }
 
   function recordsForCldh(moduleKey, data) {
@@ -229,7 +275,7 @@
     (sheet.sections || []).forEach(section => {
       (section.records || []).forEach((record, index) => {
         const fields = {};
-        Object.entries(record.fields || {}).forEach(([key, value]) => {
+        visibleFields(record).forEach(([key, value]) => {
           const text = safeText(value);
           if (text !== "") fields[key] = text;
         });
@@ -423,7 +469,7 @@
       const searchable = normalize([
         record.source,
         record.title,
-        ...Object.entries(record.fields || {}).flat()
+        ...visibleFields(record).flat()
       ].join(" "));
       return terms.every(term => searchable.includes(term));
     });
@@ -468,7 +514,7 @@
     const fields = document.createElement("div");
     fields.className = "result-fields";
 
-    Object.entries(record.fields || {}).forEach(([key, value]) => {
+    visibleFields(record).forEach(([key, value]) => {
       if (safeText(value) === "") return;
       const field = document.createElement("div");
       field.className = "field";
@@ -486,6 +532,27 @@
     });
 
     card.append(head, fields);
+
+    if (record.moduleKey === "glp" || record.moduleKey === "cldh") {
+      const url = mapUrl(record);
+      const actions = document.createElement("div");
+      actions.className = "result-actions";
+      if (url) {
+        const mapButton = document.createElement("a");
+        mapButton.className = "button button-map";
+        mapButton.href = url;
+        mapButton.target = "_blank";
+        mapButton.rel = "noopener noreferrer";
+        mapButton.textContent = "⌖ Ver en el mapa";
+        actions.appendChild(mapButton);
+      } else {
+        const unavailable = document.createElement("span");
+        unavailable.className = "map-unavailable";
+        unavailable.textContent = "Ubicación no disponible para este registro";
+        actions.appendChild(unavailable);
+      }
+      card.appendChild(actions);
+    }
     return card;
   }
 

@@ -1,59 +1,46 @@
 # Portal de Consultas
 
-Aplicación estática para GitHub Pages que unifica el acceso a tres Google Sheets independientes.
+Aplicación estática para GitHub Pages que reúne cinco módulos de consulta y conserva las tres fuentes de datos independientes.
 
-## Módulos
+## Módulos y fuentes
 
-- GLP: hoja `GLP` del primer Google Sheets.
-- CLDH: hojas `CLDH_LOJA` y `CLDH_ZAMORA` del primer Google Sheets.
-- Transporte: conserva las hojas y bloques que entrega el Apps Script del repositorio actual.
-- Catastro industrial: hoja `catastro industrial` del tercer Google Sheets.
-- Cuantías domésticas: hoja `cuantias domesticas` del tercer Google Sheets.
+- **GLP:** hoja `GLP` del primer Google Sheets.
+- **CLDH:** hojas `CLDH_LOJA` y `CLDH_ZAMORA` del primer Google Sheets.
+- **Transporte:** hojas y bloques entregados por el Apps Script del segundo Google Sheets.
+- **Catastro industrial:** hoja `catastro industrial` del tercer Google Sheets.
+- **Cuantías domésticas:** hoja `cuantias domesticas` del tercer Google Sheets.
 
 ## Archivos
 
 - `index.html`: estructura de la aplicación.
 - `styles.css`: estilos responsive.
 - `config.js`: URL de los tres Apps Script.
-- `app.js`: navegación, carga, caché y búsqueda manual.
-- `apps-script-tercer-sheets.gs`: Apps Script que se debe instalar en el tercer Google Sheets.
+- `app.js`: navegación, carga, caché, búsqueda y enlaces a mapas.
 - `manifest.json`, `sw.js`, `assets/`: soporte PWA.
 
-## Configuración del tercer Google Sheets
+## Configuración de las APIs
 
-1. Convierte el archivo Excel adjunto a formato Google Sheets.
-2. Comprueba que las pestañas se llamen exactamente:
-   - `cuantias domesticas`
-   - `catastro industrial`
-3. Abre ese Google Sheets y entra en **Extensiones > Apps Script**.
-4. Reemplaza el contenido del editor por `apps-script-tercer-sheets.gs`.
-5. Guarda el proyecto.
-6. Ejecuta `probarLecturaPortal` desde el editor y autoriza los permisos.
-7. Comprueba el registro de ejecución: debe indicar los registros de las dos hojas.
-8. En **Implementar > Nueva implementación > Aplicación web**:
-   - Ejecutar como: tu cuenta.
-   - Quién tiene acceso: cualquier persona.
-9. Implementa y copia la URL terminada en `/exec`.
-10. Abre `config.js` y reemplaza `PEGA_AQUI_LA_URL_DEL_TERCER_APPS_SCRIPT` por la URL real.
+Abre `config.js` y comprueba que las tres propiedades (`cldhGlpApi`, `transporteApi` y `catastroApi`) tengan las URL de implementación de Apps Script terminadas en `/exec`.
+
+El tercer Apps Script debe estar implementado como aplicación web y permitir el acceso que requiera el portal. La URL del tercer servicio ya está colocada en el `config.js` de este paquete; si se genera una nueva implementación, reemplázala por la nueva URL.
 
 ## Publicación en GitHub Pages
 
-1. Crea un repositorio nuevo, por ejemplo `ArchLoja/PORTAL_CONSULTAS`.
-2. Sube todos los archivos y carpetas de este proyecto a la raíz.
-3. En GitHub entra en **Settings > Pages**.
-4. Selecciona **Deploy from a branch**, rama `main`, carpeta `/ (root)`.
-5. Guarda y espera a que GitHub Pages publique la página.
+1. Sube el contenido de este ZIP a la raíz del repositorio de GitHub Pages.
+2. En **Settings > Pages**, selecciona **Deploy from a branch**, rama `main` y carpeta `/ (root)`.
+3. Guarda y espera a que GitHub Pages publique la página.
 
-## Comportamiento del buscador
+## Comportamiento
 
-- No busca mientras se escribe.
-- Busca únicamente al pulsar **Buscar** o Enter.
+- No busca mientras se escribe: consulta al pulsar **Buscar** o Enter.
 - **Limpiar** borra el texto y los resultados.
 - La búsqueda ignora mayúsculas, minúsculas y tildes.
-- Busca términos en los campos disponibles de cada registro.
-- Cada fuente mantiene su conexión independiente.
-- Se guarda una copia local de los datos descargados para consultas posteriores sin conexión.
+- Los datos se cargan al abrir cada módulo y se conserva una copia local para consultas posteriores sin conexión.
+- GLP y CLDH muestran la acción **Ver en el mapa**. Si existen coordenadas geográficas válidas, se usan directamente; si no, se intenta localizar el registro mediante su dirección o ubicación textual.
+- En las fichas de GLP no se muestran `CÓDIGO EXTERNO`, `LATITUD X`, `LONGITUD Y`, `FECHA CREACIÓN` ni `ARTÍCULO 43`.
+- En las fichas de CLDH no se muestran `CORREO ELECTRÓNICO` ni `Columna 17`.
+- Los campos excluidos de la ficha no se eliminan ni modifican en Google Sheets.
 
-## Nota sobre Cuantías domésticas
+## Actualización de la aplicación
 
-En el Excel recibido, la fila 2 de `cuantias domesticas` tiene títulos visibles en las columnas P, Q y R, pero no en A–O. El Apps Script usa nombres neutrales `Columna A`, `Columna B`, etc., para las columnas que no tienen encabezado. Si el Google Sheets original contiene los encabezados correctos en otra fila, ajusta `headerRow` y `firstDataRow` en `apps-script-tercer-sheets.gs` antes de implementar.
+El nombre de caché del Service Worker se incrementó a `portal-consultas-v2` para que los navegadores descarguen los archivos actualizados. Si un dispositivo conserva una versión antigua, cierra y vuelve a abrir la aplicación con conexión a internet.

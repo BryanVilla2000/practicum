@@ -12,5 +12,5 @@ window.PORTAL_CONFIG = {
 
   // Google Sheets 3: Cuantías domésticas + Catastro industrial.
   // Reemplaza esta dirección por la URL /exec del Apps Script nuevo.
-  catastroApi: "https://script.google.com/macros/s/AKfycbxLuZUKa9A_-6Bw_2x6hmo1v6NcJ35BLv87IxVZDcYgwMJiw6W-9187W9R7YPkTP-qN/exec"
+  catastroApi: "https://script.google.com/macros/s/AKfycbwAqbyA4K7xvTU735d4hfHbUN7mVCovgdi1CgSxzZEyMIubUT2W0F8AEoKqOM91Lsbc/exec"
 };
