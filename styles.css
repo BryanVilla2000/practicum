@@ -85,3 +85,10 @@ footer { padding: 0 16px 25px; text-align: center; color: #8491a1; font-size: 10
 .button-map:hover { background:#dceafa; }
 .map-unavailable { color:var(--muted); font-size:11px; }
 @media (max-width:600px) { .result-actions { justify-content:stretch; } .result-actions .button { width:100%; } }
+
+/* Estado de vigencia para Cuantías domésticas y Catastro industrial */
+.compliance-badge { display:inline-flex; align-items:center; margin-top:9px; padding:6px 10px; border-radius:999px; font-size:10px; font-weight:800; letter-spacing:.35px; }
+.compliance-badge.good { color:#116747; background:#e3f4ec; }
+.compliance-badge.bad { color:#a32222; background:#fde8e8; }
+.compliance-badge.pending { color:#87530a; background:#fff0d8; }
+.compliance-badge.unknown { color:#5c6673; background:#edf0f3; }

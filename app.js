@@ -193,12 +193,26 @@
   function rowsFromSheet(sheet, source) {
     if (!sheet || sheet.error || !Array.isArray(sheet.filas)) return [];
     const headers = Array.isArray(sheet.encabezados) ? sheet.encabezados : [];
-    return sheet.filas.map((row, index) => ({
-      title: firstValue(rowToFields(headers, row), ["NOMBRE BENEFICIARIO", "NOMBRE C/D", "DISTRIBUIDOR", "PROPIETARIO", "BENEFICIARIO"]) || (source + " · Registro " + (index + 1)),
-      source,
-      moduleKey: source === "GLP" ? "glp" : (source.startsWith("CLDH") ? "cldh" : ""),
-      fields: rowToFields(headers, row)
-    }));
+    return sheet.filas
+      .filter(row => {
+        const first = normalize(row?.[0] || "");
+        const second = normalize(row?.[1] || "");
+        // Algunas hojas repiten sus encabezados entre bloques; no son registros.
+        return !(first === "nro." || first === "nro" || first === "no.") || !second.includes("beneficiario");
+      })
+      .map((row, index) => {
+        const fields = rowToFields(headers, row);
+        const moduleKey = source === "GLP" ? "glp"
+          : source.startsWith("CLDH") ? "cldh"
+          : source === "Catastro industrial" ? "catastro"
+          : source === "Cuantías domésticas" ? "cuantias" : "";
+        return {
+          title: firstValue(fields, ["NOMBRE BENEFICIARIO", "NOMBRE C/D", "DISTRIBUIDOR", "PROPIETARIO", "BENEFICIARIO"]) || (source + " · Registro " + (index + 1)),
+          source,
+          moduleKey,
+          fields
+        };
+      });
   }
 
   function firstValue(fields, names) {
@@ -270,12 +284,24 @@
     return rowsFromSheet(data.hojas.CUANTIAS_DOMESTICAS, "Cuantías domésticas");
   }
 
+  function recordYear(record) {
+    const fields = record.fields || {};
+    for (const [key, value] of Object.entries(fields)) {
+      const label = normalize(key);
+      if (!/(fecha|date|periodo|ano|anio|mes)/.test(label)) continue;
+      const match = safeText(value).match(/\b(20\d{2})\b/);
+      if (match) return Number(match[1]);
+    }
+    const sourceMatch = safeText(record.source).match(/\b(20\d{2})\b/);
+    return sourceMatch ? Number(sourceMatch[1]) : null;
+  }
+
   function recordsForTransport(sheet) {
     const records = [];
     (sheet.sections || []).forEach(section => {
       (section.records || []).forEach((record, index) => {
         const fields = {};
-        visibleFields(record).forEach(([key, value]) => {
+        Object.entries(record.fields || {}).forEach(([key, value]) => {
           const text = safeText(value);
           if (text !== "") fields[key] = text;
         });
@@ -287,7 +313,104 @@
         });
       });
     });
-    return records;
+
+    // Se conserva el último año realmente cargado, no el año calendario actual.
+    const years = records.map(recordYear).filter(year => Number.isInteger(year));
+    if (!years.length) return records;
+    const latestYear = Math.max(...years);
+    return records.filter(record => recordYear(record) === latestYear);
+  }
+
+  function isExcludedTransportSheet(name) {
+    const value = normalize(name).replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+    return value === "calibracion_medidores_masicos" ||
+      value === "insp_valvulas_de_seguridad";
+  }
+
+  function parseLocalDate(value) {
+    const text = safeText(value);
+    if (!text) return null;
+    let match = text.match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+    if (match) return validUtcDate(Number(match[1]), Number(match[2]), Number(match[3]));
+
+    match = text.match(/^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/);
+    if (!match) return null;
+    let a = Number(match[1]);
+    let b = Number(match[2]);
+    const year = Number(match[3]);
+    // Si el segundo componente supera 12, el texto está en formato MM/DD/YYYY.
+    // En los demás casos se prioriza DD/MM/YYYY (hoja configurada para Ecuador).
+    let day, month;
+    if (b > 12 && a <= 12) { month = a; day = b; }
+    else { day = a; month = b; }
+    return validUtcDate(year, month, day);
+  }
+
+  function validUtcDate(year, month, day) {
+    const date = new Date(Date.UTC(year, month - 1, day));
+    if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+    return date;
+  }
+
+  function ecuadorTodayUtc() {
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: "America/Guayaquil", year: "numeric", month: "2-digit", day: "2-digit"
+    }).formatToParts(new Date());
+    const part = type => Number(parts.find(item => item.type === type)?.value);
+    return validUtcDate(part("year"), part("month"), part("day"));
+  }
+
+  function complianceInfo(record) {
+    if (!record || !["catastro", "cuantias"].includes(record.moduleKey)) return null;
+    const fields = record.fields || {};
+    const today = ecuadorTodayUtc();
+
+    if (record.moduleKey === "cuantias") {
+      const entryValue = firstValue(fields, ["FECHA DE INGRESO"]);
+      const validityValue = firstValue(fields, ["VIGENCIA"]);
+      const entryDate = parseLocalDate(entryValue);
+      const daysMatch = safeText(validityValue).match(/(\d+)/);
+      if (!entryDate || !daysMatch) return { status: "SIN INFORMACIÓN", tone: "unknown", expiry: "No disponible" };
+      const days = Number(daysMatch[1]);
+      if (!Number.isFinite(days) || days <= 0) return { status: "SIN INFORMACIÓN", tone: "unknown", expiry: "No disponible" };
+      const expiry = new Date(entryDate.getTime());
+      expiry.setUTCDate(expiry.getUTCDate() + days);
+      const expiryText = new Intl.DateTimeFormat("es-EC", {
+        timeZone: "UTC", day: "2-digit", month: "2-digit", year: "numeric"
+      }).format(expiry);
+      if (today < entryDate) return { status: "AÚN NO VIGENTE", tone: "pending", expiry: expiryText };
+      if (today <= expiry) return { status: "VIGENTE", tone: "good", expiry: expiryText };
+      return { status: "CADUCADO", tone: "bad", expiry: expiryText };
+    }
+
+    const startValue = firstValue(fields, ["FECHA INICIO AUT"]);
+    const endValue = firstValue(fields, ["FECHA FIN AUT"]);
+    const normalizedEnd = normalize(endValue);
+    const startDate = parseLocalDate(startValue);
+    if (/^indef/.test(normalizedEnd)) {
+      if (startDate && today < startDate) {
+        return { status: "AÚN NO VIGENTE", tone: "pending", expiry: "Indefinido" };
+      }
+      return { status: "VIGENTE · INDEFINIDO", tone: "good", expiry: "Indefinido" };
+    }
+    const endDate = parseLocalDate(endValue);
+    if (!startDate || !endDate) return { status: "SIN INFORMACIÓN", tone: "unknown", expiry: "No disponible" };
+    const expiryText = new Intl.DateTimeFormat("es-EC", {
+      timeZone: "UTC", day: "2-digit", month: "2-digit", year: "numeric"
+    }).format(endDate);
+    if (today < startDate) return { status: "AÚN NO VIGENTE", tone: "pending", expiry: expiryText };
+    if (today <= endDate) return { status: "VIGENTE", tone: "good", expiry: expiryText };
+    return { status: "CADUCADO", tone: "bad", expiry: expiryText };
+  }
+
+  function displayFields(record) {
+    const fields = visibleFields(record);
+    const info = complianceInfo(record);
+    if (!info) return fields;
+    if (record.moduleKey === "cuantias") {
+      return [...fields, ["FECHA DE VENCIMIENTO CALCULADA", info.expiry]];
+    }
+    return fields;
   }
 
   function updateDataInfo() {
@@ -377,7 +500,12 @@
       return;
     }
 
-    data.sheets.forEach((sheet, index) => {
+    const availableSheets = data.sheets.filter(sheet => !isExcludedTransportSheet(sheet.name));
+    if (!availableSheets.length) {
+      container.innerHTML = '<div class="empty-state">No hay consultas de Transporte disponibles.</div>';
+      return;
+    }
+    availableSheets.forEach((sheet, index) => {
       const button = document.createElement("button");
       button.type = "button";
       button.className = "sheet-button";
@@ -391,7 +519,11 @@
       name.textContent = sheet.name;
       const count = document.createElement("div");
       count.className = "muted-small";
-      count.textContent = (Number(sheet.recordCount) || 0) + " registros";
+      const latestYearRecords = recordsForTransport(sheet);
+      const years = latestYearRecords.map(recordYear).filter(year => Number.isInteger(year));
+      const displayedYear = years.length ? Math.max(...years) : null;
+      count.textContent = latestYearRecords.length + " registros" +
+        (displayedYear ? " · " + displayedYear : " · sin filtro anual");
       copy.append(name, count);
       button.append(symbol, copy);
       button.addEventListener("click", () => openTransportSheet(sheet.name));
@@ -469,7 +601,7 @@
       const searchable = normalize([
         record.source,
         record.title,
-        ...visibleFields(record).flat()
+        ...displayFields(record).flat()
       ].join(" "));
       return terms.every(term => searchable.includes(term));
     });
@@ -511,10 +643,18 @@
     subtitle.textContent = record.source || "";
     head.append(title, subtitle);
 
+    const compliance = complianceInfo(record);
+    if (compliance) {
+      const badge = document.createElement("span");
+      badge.className = "compliance-badge " + compliance.tone;
+      badge.textContent = compliance.status;
+      head.appendChild(badge);
+    }
+
     const fields = document.createElement("div");
     fields.className = "result-fields";
 
-    visibleFields(record).forEach(([key, value]) => {
+    displayFields(record).forEach(([key, value]) => {
       if (safeText(value) === "") return;
       const field = document.createElement("div");
       field.className = "field";

@@ -44,3 +44,16 @@ El tercer Apps Script debe estar implementado como aplicación web y permitir el
 ## Actualización de la aplicación
 
 El nombre de caché del Service Worker se incrementó a `portal-consultas-v2` para que los navegadores descarguen los archivos actualizados. Si un dispositivo conserva una versión antigua, cierra y vuelve a abrir la aplicación con conexión a internet.
+
+
+## Reglas de vigencia
+
+- **Cuantías domésticas:** `FECHA DE INGRESO` más los días indicados en `VIGENCIA` calcula la fecha de vencimiento. Se muestra vigente hasta el día de vencimiento inclusive; después aparece caducado.
+- **Catastro industrial:** se compara la fecha actual de Ecuador con `FECHA INICIO AUT` y `FECHA FIN AUT`. Los valores `INDEFINIDO`, `INDEFINIDA` y variantes con errores tipográficos que comienzan por `INDEFIN` se consideran vigentes sin fecha de caducidad.
+- Si faltan fechas o la vigencia no se puede interpretar, se muestra `SIN INFORMACIÓN`; si la fecha de inicio es futura, se muestra `AÚN NO VIGENTE`.
+- Los estados se calculan al mostrar la ficha; no se modifican los datos originales.
+
+## Transporte
+
+- Se ocultan del menú las hojas `CALIBRACION MEDIDORES MASICOS` e `INSP_VALVULAS DE SEGURIDAD`, sin borrar ni modificar las pestañas del Google Sheets.
+- Cada consulta de Transporte detecta el año más reciente presente en sus campos de fecha/período y muestra los registros de ese año. No utiliza el año del calendario del dispositivo. Si la hoja no contiene campos reconocibles con año, conserva sus registros sin filtro.
