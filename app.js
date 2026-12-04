@@ -1,0 +1,544 @@
+(() => {
+  "use strict";
+
+  const CONFIG = window.PORTAL_CONFIG || {};
+  const $ = (id) => document.getElementById(id);
+
+  const state = {
+    module: null,
+    transportSheet: null,
+    records: [],
+    caches: {
+      transport: null,
+      cldh: null,
+      catastro: null
+    }
+  };
+
+  const MODULES = {
+    glp: {
+      title: "GLP",
+      eyebrow: "DISTRIBUIDORES GLP",
+      description: "Busque por RUC, código, nombre u otro dato del registro.",
+      cache: "cldh"
+    },
+    cldh: {
+      title: "CLDH",
+      eyebrow: "DISTRIBUIDORES CLDH",
+      description: "La búsqueda revisará los registros de Loja y Zamora.",
+      cache: "cldh"
+    },
+    catastro: {
+      title: "Catastro industrial",
+      eyebrow: "CATASTRO INDUSTRIAL",
+      description: "Busque por RUC, beneficiario, formulario, autorización o cualquier dato disponible.",
+      cache: "catastro"
+    },
+    cuantias: {
+      title: "Cuantías domésticas",
+      eyebrow: "CUANTÍAS DOMÉSTICAS",
+      description: "Busque por RUC, beneficiario, formulario, autorización u otro dato del registro.",
+      cache: "catastro"
+    }
+  };
+
+  function normalize(value) {
+    return String(value ?? "")
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLocaleLowerCase("es")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function safeText(value) {
+    if (value === null || value === undefined) return "";
+    if (typeof value === "object") return JSON.stringify(value);
+    return String(value).trim();
+  }
+
+  function showMessage(message) {
+    $("message").textContent = message;
+    $("message").classList.remove("hidden");
+  }
+
+  function hideMessage() {
+    $("message").textContent = "";
+    $("message").classList.add("hidden");
+  }
+
+  function setConnection() {
+    const status = $("connectionStatus");
+    if (navigator.onLine) {
+      status.textContent = "● Con internet";
+      status.classList.remove("offline");
+    } else {
+      status.textContent = "● Sin conexión";
+      status.classList.add("offline");
+    }
+  }
+
+  function setCache(name, value) {
+    state.caches[name] = value;
+    try { localStorage.setItem("portalConsultas_" + name, JSON.stringify(value)); } catch (_) {}
+  }
+
+  function getCache(name) {
+    if (state.caches[name]) return state.caches[name];
+    try {
+      const saved = localStorage.getItem("portalConsultas_" + name);
+      if (saved) state.caches[name] = JSON.parse(saved);
+    } catch (_) {}
+    return state.caches[name];
+  }
+
+  function jsonp(url, timeoutMs = 25000) {
+    return new Promise((resolve, reject) => {
+      if (!url || url.includes("PEGA_AQUI")) {
+        reject(new Error("Falta configurar la URL de Apps Script."));
+        return;
+      }
+
+      const callback = "__portalJsonp_" + Date.now() + "_" + Math.floor(Math.random() * 100000);
+      const script = document.createElement("script");
+      let timer;
+
+      const cleanup = () => {
+        clearTimeout(timer);
+        try { delete window[callback]; } catch (_) { window[callback] = undefined; }
+        script.remove();
+      };
+
+      window[callback] = (data) => {
+        cleanup();
+        if (!data || data.error) reject(new Error(data?.message || "Apps Script devolvió un error."));
+        else resolve(data);
+      };
+
+      script.onerror = () => {
+        cleanup();
+        reject(new Error("No se pudo conectar con Apps Script. Revise la URL y los permisos de implementación."));
+      };
+
+      timer = setTimeout(() => {
+        cleanup();
+        reject(new Error("Se agotó el tiempo de espera de Apps Script."));
+      }, timeoutMs);
+
+      script.src = url + (url.includes("?") ? "&" : "?") +
+        "callback=" + encodeURIComponent(callback) + "&t=" + Date.now();
+      document.head.appendChild(script);
+    });
+  }
+
+  async function fetchJson(url) {
+    const response = await fetch(url + (url.includes("?") ? "&" : "?") + "t=" + Date.now(), {
+      cache: "no-store"
+    });
+    if (!response.ok) throw new Error("La consulta devolvió HTTP " + response.status);
+    const data = await response.json();
+    if (!data || data.error) throw new Error(data?.message || "Respuesta no válida.");
+    return data;
+  }
+
+  async function loadTransport() {
+    try {
+      const data = await jsonp(CONFIG.transporteApi);
+      if (!Array.isArray(data.sheets)) throw new Error("La respuesta de Transporte no contiene hojas.");
+      setCache("transport", data);
+      return data;
+    } catch (error) {
+      const saved = getCache("transport");
+      if (saved) return saved;
+      throw error;
+    }
+  }
+
+  async function loadCldh() {
+    try {
+      const data = await fetchJson(CONFIG.cldhGlpApi);
+      if (!data.hojas) throw new Error("La respuesta de GLP/CLDH no contiene hojas.");
+      setCache("cldh", data);
+      return data;
+    } catch (error) {
+      const saved = getCache("cldh");
+      if (saved) return saved;
+      throw error;
+    }
+  }
+
+  async function loadCatastro() {
+    try {
+      const data = await jsonp(CONFIG.catastroApi);
+      if (!data.hojas) throw new Error("La respuesta del tercer Sheets no contiene hojas.");
+      setCache("catastro", data);
+      return data;
+    } catch (error) {
+      const saved = getCache("catastro");
+      if (saved) return saved;
+      throw error;
+    }
+  }
+
+  function rowToFields(headers, row) {
+    const fields = {};
+    headers.forEach((header, index) => {
+      const label = safeText(header) || ("Columna " + (index + 1));
+      const value = safeText(row[index]);
+      if (value !== "") fields[label] = value;
+    });
+    return fields;
+  }
+
+  function rowsFromSheet(sheet, source) {
+    if (!sheet || sheet.error || !Array.isArray(sheet.filas)) return [];
+    const headers = Array.isArray(sheet.encabezados) ? sheet.encabezados : [];
+    return sheet.filas.map((row, index) => ({
+      title: firstValue(rowToFields(headers, row), ["NOMBRE BENEFICIARIO", "NOMBRE C/D", "DISTRIBUIDOR", "PROPIETARIO", "BENEFICIARIO"]) || (source + " · Registro " + (index + 1)),
+      source,
+      fields: rowToFields(headers, row)
+    }));
+  }
+
+  function firstValue(fields, names) {
+    const entries = Object.entries(fields);
+    for (const wanted of names) {
+      const found = entries.find(([key, value]) => normalize(key) === normalize(wanted) && value);
+      if (found) return found[1];
+    }
+    return "";
+  }
+
+  function recordsForCldh(moduleKey, data) {
+    if (moduleKey === "glp") return rowsFromSheet(data.hojas.GLP, "GLP");
+    return [
+      ...rowsFromSheet(data.hojas.CLDH_LOJA, "CLDH · Loja"),
+      ...rowsFromSheet(data.hojas.CLDH_ZAMORA, "CLDH · Zamora")
+    ];
+  }
+
+  function recordsForCatastro(moduleKey, data) {
+    if (moduleKey === "catastro") {
+      return rowsFromSheet(data.hojas.CATASTRO_INDUSTRIAL, "Catastro industrial");
+    }
+    return rowsFromSheet(data.hojas.CUANTIAS_DOMESTICAS, "Cuantías domésticas");
+  }
+
+  function recordsForTransport(sheet) {
+    const records = [];
+    (sheet.sections || []).forEach(section => {
+      (section.records || []).forEach((record, index) => {
+        const fields = {};
+        Object.entries(record.fields || {}).forEach(([key, value]) => {
+          const text = safeText(value);
+          if (text !== "") fields[key] = text;
+        });
+        records.push({
+          title: firstValue(fields, ["PLACA", "PROPIETARIO", "NOMBRE", "RAZÓN SOCIAL", "RAZON SOCIAL"]) ||
+            (sheet.name + " · Registro " + (index + 1)),
+          source: section.title ? (sheet.name + " · " + section.title) : sheet.name,
+          fields
+        });
+      });
+    });
+    return records;
+  }
+
+  function updateDataInfo() {
+    const parts = [];
+    const transport = getCache("transport");
+    const cldh = getCache("cldh");
+    const catastro = getCache("catastro");
+    if (transport) parts.push("Transporte disponible");
+    if (cldh) parts.push("GLP/CLDH disponible");
+    if (catastro) parts.push("Catastro/Cuantías disponible");
+    $("dataInfo").textContent = parts.length
+      ? parts.join(" · ") + " · Las copias guardadas permiten consultar sin conexión."
+      : "Los datos se cargarán al abrir cada módulo.";
+  }
+
+  async function refreshAll(showAlerts = false) {
+    const button = $("refreshButton");
+    button.disabled = true;
+    button.textContent = "Actualizando…";
+    hideMessage();
+
+    const jobs = [
+      ["Transporte", loadTransport],
+      ["GLP y CLDH", loadCldh],
+      ["Catastro y Cuantías", loadCatastro]
+    ];
+    const results = await Promise.allSettled(jobs.map(([, fn]) => fn()));
+    const failures = results
+      .map((result, index) => result.status === "rejected" ? jobs[index][0] + ": " + result.reason.message : null)
+      .filter(Boolean);
+
+    button.disabled = false;
+    button.textContent = "↻ Actualizar datos";
+    updateDataInfo();
+
+    if (failures.length) {
+      showMessage("No se pudieron actualizar todos los módulos. " + failures.join(" | "));
+    } else if (showAlerts) {
+      showMessage("Los datos de los tres archivos se actualizaron correctamente.");
+    }
+    if (state.module === "transporte") renderTransportSheets();
+  }
+
+  function hideViews() {
+    ["homeView", "transportView", "searchView"].forEach(id => $(id).classList.add("hidden"));
+  }
+
+  function showHome() {
+    state.module = null;
+    state.transportSheet = null;
+    state.records = [];
+    hideViews();
+    $("homeView").classList.remove("hidden");
+    hideMessage();
+    $("searchInput").value = "";
+    $("results").innerHTML = '<div class="empty-state">Los resultados aparecerán aquí después de pulsar Buscar.</div>';
+    $("resultCount").textContent = "Escriba un dato y pulse Buscar.";
+  }
+
+  async function openModule(moduleKey) {
+    hideMessage();
+    state.module = moduleKey;
+    state.transportSheet = null;
+
+    if (moduleKey === "transporte") {
+      hideViews();
+      $("transportView").classList.remove("hidden");
+      $("transportSheets").innerHTML = '<div class="empty-state">Cargando hojas de Transporte…</div>';
+      try {
+        await loadTransport();
+        renderTransportSheets();
+      } catch (error) {
+        $("transportSheets").innerHTML = '<div class="empty-state">No fue posible cargar las hojas. ' + escapeHtml(error.message) + '</div>';
+      }
+      return;
+    }
+
+    await openSearchModule(moduleKey);
+  }
+
+  function renderTransportSheets() {
+    const data = getCache("transport");
+    const container = $("transportSheets");
+    container.innerHTML = "";
+    if (!data || !Array.isArray(data.sheets) || !data.sheets.length) {
+      container.innerHTML = '<div class="empty-state">No hay hojas disponibles de Transporte.</div>';
+      return;
+    }
+
+    data.sheets.forEach((sheet, index) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "sheet-button";
+
+      const symbol = document.createElement("span");
+      symbol.className = "sheet-symbol";
+      symbol.textContent = "T";
+
+      const copy = document.createElement("span");
+      const name = document.createElement("strong");
+      name.textContent = sheet.name;
+      const count = document.createElement("div");
+      count.className = "muted-small";
+      count.textContent = (Number(sheet.recordCount) || 0) + " registros";
+      copy.append(name, count);
+      button.append(symbol, copy);
+      button.addEventListener("click", () => openTransportSheet(sheet.name));
+      container.appendChild(button);
+    });
+  }
+
+  async function openTransportSheet(sheetName) {
+    const data = getCache("transport");
+    const sheet = data?.sheets?.find(item => item.name === sheetName);
+    if (!sheet) {
+      showMessage("No se encontró la hoja seleccionada.");
+      return;
+    }
+    state.transportSheet = sheet;
+    state.records = recordsForTransport(sheet);
+    showSearchView("transporte", sheet.name, "Busque por placa, propietario, código o cualquier dato de esta hoja.");
+  }
+
+  async function openSearchModule(moduleKey) {
+    const config = MODULES[moduleKey];
+    hideViews();
+    $("searchView").classList.remove("hidden");
+    $("moduleEyebrow").textContent = config.eyebrow;
+    $("searchTitle").textContent = config.title;
+    $("searchDescription").textContent = config.description;
+    $("searchInput").value = "";
+    $("resultScope").textContent = "";
+    $("resultCount").textContent = "Escriba un dato y pulse Buscar.";
+    $("results").innerHTML = '<div class="empty-state">Los resultados aparecerán aquí después de pulsar Buscar.</div>';
+    $("searchInput").focus();
+
+    try {
+      if (config.cache === "cldh") {
+        const data = await loadCldh();
+        state.records = recordsForCldh(moduleKey, data);
+      } else {
+        const data = await loadCatastro();
+        state.records = recordsForCatastro(moduleKey, data);
+      }
+      $("resultScope").textContent = state.records.length + " registros disponibles";
+    } catch (error) {
+      state.records = [];
+      showMessage("No se pudieron cargar los datos de " + config.title + ". " + error.message);
+    }
+  }
+
+  function showSearchView(moduleKey, title, description) {
+    hideViews();
+    $("searchView").classList.remove("hidden");
+    $("moduleEyebrow").textContent = "TRANSPORTE";
+    $("searchTitle").textContent = title;
+    $("searchDescription").textContent = description;
+    $("searchInput").value = "";
+    $("resultCount").textContent = "Escriba un dato y pulse Buscar.";
+    $("resultScope").textContent = state.records.length + " registros disponibles";
+    $("results").innerHTML = '<div class="empty-state">Los resultados aparecerán aquí después de pulsar Buscar.</div>';
+    $("searchInput").focus();
+  }
+
+  function search() {
+    hideMessage();
+    const query = normalize($("searchInput").value);
+    const resultsContainer = $("results");
+    resultsContainer.innerHTML = "";
+
+    if (!query) {
+      $("resultCount").textContent = "Escriba un dato y pulse Buscar.";
+      resultsContainer.innerHTML = '<div class="empty-state">Escriba un dato para realizar la consulta.</div>';
+      return;
+    }
+
+    const terms = query.split(" ").filter(Boolean);
+    const found = state.records.filter(record => {
+      const searchable = normalize([
+        record.source,
+        record.title,
+        ...Object.entries(record.fields || {}).flat()
+      ].join(" "));
+      return terms.every(term => searchable.includes(term));
+    });
+
+    $("resultCount").textContent = found.length === 1
+      ? "Se encontró 1 resultado."
+      : "Se encontraron " + found.length + " resultados.";
+
+    if (!found.length) {
+      resultsContainer.innerHTML = '<div class="empty-state">No se encontraron coincidencias. Revise lo escrito o pruebe con otro dato.</div>';
+      return;
+    }
+
+    const fragment = document.createDocumentFragment();
+    found.slice(0, 100).forEach(record => fragment.appendChild(renderRecord(record)));
+    resultsContainer.appendChild(fragment);
+
+    if (found.length > 100) {
+      const note = document.createElement("div");
+      note.className = "empty-state";
+      note.textContent = "Se encontraron " + found.length + " coincidencias. Se muestran las primeras 100; escriba más datos para afinar la búsqueda.";
+      resultsContainer.appendChild(note);
+    }
+  }
+
+  function renderRecord(record) {
+    const card = document.createElement("article");
+    card.className = "result-card";
+
+    const head = document.createElement("div");
+    head.className = "result-head";
+
+    const title = document.createElement("div");
+    title.className = "result-title";
+    title.textContent = record.title || record.source || "Registro";
+
+    const subtitle = document.createElement("div");
+    subtitle.className = "result-subtitle";
+    subtitle.textContent = record.source || "";
+    head.append(title, subtitle);
+
+    const fields = document.createElement("div");
+    fields.className = "result-fields";
+
+    Object.entries(record.fields || {}).forEach(([key, value]) => {
+      if (safeText(value) === "") return;
+      const field = document.createElement("div");
+      field.className = "field";
+
+      const label = document.createElement("span");
+      label.className = "field-label";
+      label.textContent = key;
+
+      const val = document.createElement("span");
+      val.className = "field-value";
+      val.textContent = safeText(value);
+
+      field.append(label, val);
+      fields.appendChild(field);
+    });
+
+    card.append(head, fields);
+    return card;
+  }
+
+  function escapeHtml(value) {
+    return String(value ?? "").replace(/[&<>"']/g, char => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+    })[char]);
+  }
+
+  $("searchForm").addEventListener("submit", event => {
+    event.preventDefault();
+    search();
+  });
+
+  $("clearButton").addEventListener("click", () => {
+    $("searchInput").value = "";
+    $("results").innerHTML = '<div class="empty-state">Los resultados aparecerán aquí después de pulsar Buscar.</div>';
+    $("resultCount").textContent = "Escriba un dato y pulse Buscar.";
+    $("searchInput").focus();
+    hideMessage();
+  });
+
+  $("backButton").addEventListener("click", () => {
+    if (state.module === "transporte") {
+      hideViews();
+      $("transportView").classList.remove("hidden");
+      $("searchInput").value = "";
+      $("results").innerHTML = "";
+      $("resultCount").textContent = "";
+      return;
+    }
+    showHome();
+  });
+
+  document.querySelectorAll("[data-module]").forEach(button => {
+    button.addEventListener("click", () => openModule(button.dataset.module));
+  });
+
+  document.querySelectorAll(".back-home").forEach(button => {
+    button.addEventListener("click", showHome);
+  });
+
+  $("refreshButton").addEventListener("click", () => refreshAll(true));
+  window.addEventListener("online", () => { setConnection(); refreshAll(false); });
+  window.addEventListener("offline", setConnection);
+
+  setConnection();
+  updateDataInfo();
+
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("./sw.js", { updateViaCache: "none" })
+        .catch(error => console.warn("No se pudo registrar el Service Worker:", error));
+    });
+  }
+})();

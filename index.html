@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#12345a">
+  <meta name="description" content="Portal unificado de consultas GLP, CLDH, Transporte, Catastro industrial y Cuantías domésticas.">
+  <title>Portal de Consultas</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" href="./assets/icon-192.png">
+  <link rel="apple-touch-icon" href="./assets/icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand-mark" aria-hidden="true">AC</div>
+      <div>
+        <p class="eyebrow">ARCHIVO Y CONTROL</p>
+        <h1>Portal de consultas</h1>
+        <p class="header-subtitle">Información centralizada en una sola aplicación</p>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="toolbar">
+      <div id="connectionStatus" class="status">Comprobando conexión…</div>
+      <button id="refreshButton" class="button button-light" type="button">↻ Actualizar datos</button>
+    </div>
+    <p id="dataInfo" class="data-info" aria-live="polite"></p>
+
+    <section id="homeView" class="panel">
+      <div class="section-heading">
+        <div>
+          <p class="eyebrow eyebrow-blue">MENÚ PRINCIPAL</p>
+          <h2>¿Qué información desea consultar?</h2>
+          <p class="muted">Seleccione el módulo para abrir su buscador.</p>
+        </div>
+      </div>
+      <div class="module-grid">
+        <button class="module-card" type="button" data-module="glp">
+          <span class="module-icon">G</span>
+          <span class="module-copy"><strong>GLP</strong><small>Distribuidores y centros de acopio</small></span>
+          <span class="module-arrow">›</span>
+        </button>
+        <button class="module-card" type="button" data-module="cldh">
+          <span class="module-icon">C</span>
+          <span class="module-copy"><strong>CLDH</strong><small>Registros de Loja y Zamora</small></span>
+          <span class="module-arrow">›</span>
+        </button>
+        <button class="module-card" type="button" data-module="transporte">
+          <span class="module-icon">T</span>
+          <span class="module-copy"><strong>Transporte</strong><small>Vehículos y autotanques</small></span>
+          <span class="module-arrow">›</span>
+        </button>
+        <button class="module-card" type="button" data-module="catastro">
+          <span class="module-icon">CI</span>
+          <span class="module-copy"><strong>Catastro industrial</strong><small>Consulta de registros industriales</small></span>
+          <span class="module-arrow">›</span>
+        </button>
+        <button class="module-card" type="button" data-module="cuantias">
+          <span class="module-icon">CD</span>
+          <span class="module-copy"><strong>Cuantías domésticas</strong><small>Consulta de autorizaciones domésticas</small></span>
+          <span class="module-arrow">›</span>
+        </button>
+      </div>
+    </section>
+
+    <section id="transportView" class="panel hidden">
+      <div class="section-topline">
+        <div>
+          <p class="eyebrow eyebrow-blue">TRANSPORTE</p>
+          <h2>Seleccione una hoja</h2>
+          <p class="muted">Se conservará el menú de hojas que entrega el sistema actual de Transporte.</p>
+        </div>
+        <button class="button button-light back-home" type="button">← Menú principal</button>
+      </div>
+      <div id="transportSheets" class="sheet-grid">
+        <div class="empty-state">Cargando hojas de Transporte…</div>
+      </div>
+    </section>
+
+    <section id="searchView" class="panel hidden">
+      <div class="section-topline">
+        <div>
+          <p id="moduleEyebrow" class="eyebrow eyebrow-blue">CONSULTA</p>
+          <h2 id="searchTitle">Buscar información</h2>
+          <p id="searchDescription" class="muted">Escriba un dato y pulse Buscar.</p>
+        </div>
+        <button id="backButton" class="button button-light" type="button">← Volver</button>
+      </div>
+
+      <form id="searchForm" class="search-form">
+        <label for="searchInput">Dato que desea buscar</label>
+        <input id="searchInput" type="search" placeholder="Escriba RUC, código, nombre, placa..." autocomplete="off">
+        <div class="search-actions">
+          <button id="searchButton" class="button button-primary" type="submit">Buscar</button>
+          <button id="clearButton" class="button button-outline" type="button">Limpiar</button>
+        </div>
+      </form>
+
+      <div class="results-toolbar">
+        <span id="resultCount" class="result-count">Escriba un dato y pulse Buscar.</span>
+        <span id="resultScope" class="muted-small"></span>
+      </div>
+      <div id="results" class="results" aria-live="polite">
+        <div class="empty-state">Los resultados aparecerán aquí después de pulsar Buscar.</div>
+      </div>
+    </section>
+
+    <div id="message" class="message hidden" role="status"></div>
+  </main>
+
+  <footer>Portal de Consultas · Acceso unificado a las bases de datos institucionales</footer>
+
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
