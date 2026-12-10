@@ -1,4 +1,4 @@
-const CACHE_NAME = "portal-consultas-v5";
+const CACHE_NAME = "portal-consultas-v6";
 const APP_FILES = [
   "./",
   "./index.html",
@@ -7,7 +7,8 @@ const APP_FILES = [
   "./app.js",
   "./manifest.json",
   "./assets/icon-192.png",
-  "./assets/icon-512.png"
+  "./assets/icon-512.png",
+  "./assets/apple-touch-icon.png"
 ];
 
 self.addEventListener("install", event => {

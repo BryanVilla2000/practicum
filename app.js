@@ -253,7 +253,10 @@
       "COMPROBANTE DE INGRESO RECAUDACION",
       "PERMISO CUERPO DE BOMBEROS",
       "SICOHI",
-      "VEHICULOS VINCULADOS"
+      "VEHICULOS VINCULADOS",
+      "COLUMNA K",
+      "COLUMNA 11",
+      "PAGO FUERA DOCUMENTO EXTERNO ACTA"
     ]
   };
 
@@ -268,13 +271,25 @@
     // Estos campos se ocultan únicamente en la hoja Vehículos GLP de Transporte.
     if (moduleKey === "transporte") {
       const sheetName = normalize(record.source || "").split(" · ")[0];
-      if (sheetName.includes("vehiculos glp") || sheetName.includes("vehiculos gpl")) {
+      const isGlpTransportSheet =
+        (sheetName.includes("vehiculo") && (sheetName.includes("glp") || sheetName.includes("gpl"))) ||
+        (sheetName.includes("autotanque") && (sheetName.includes("glp") || sheetName.includes("gpl")));
+      if (isGlpTransportSheet) {
         hidden = HIDDEN_FIELDS.transporteVehiculosGlp;
       }
     }
 
-    const hiddenKeys = new Set(hidden.map(fieldKey));
-    return Object.entries(record.fields || {}).filter(([key]) => !hiddenKeys.has(fieldKey(key)));
+    const hiddenKeys = hidden.map(fieldKey).filter(Boolean);
+    return Object.entries(record.fields || {}).filter(([key]) => {
+      const normalizedKey = fieldKey(key);
+      // No mostrar columnas sin encabezado o con nombres genéricos del Apps Script.
+      const genericColumn = !normalizedKey || /^columna(?:[a-z]|\d+)?$/.test(normalizedKey);
+      if (genericColumn) return false;
+      return !hiddenKeys.some(hiddenKey =>
+        normalizedKey === hiddenKey ||
+        (hiddenKey.length >= 5 && normalizedKey.startsWith(hiddenKey))
+      );
+    });
   }
 
   function getCoordinate(fields, kind) {

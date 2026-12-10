@@ -43,7 +43,7 @@ El tercer Apps Script debe estar implementado como aplicación web y permitir el
 
 ## Actualización de la aplicación
 
-El nombre de caché del Service Worker se incrementó a `portal-consultas-v5` para que los navegadores descarguen los archivos actualizados. Si un dispositivo conserva una versión antigua, cierra y vuelve a abrir la aplicación con conexión a internet.
+El nombre de caché del Service Worker se incrementó a `portal-consultas-v6` para que los navegadores descarguen los archivos actualizados. Si un dispositivo conserva una versión antigua, cierra y vuelve a abrir la aplicación con conexión a internet.
 
 
 ## Reglas de vigencia
@@ -58,3 +58,8 @@ El nombre de caché del Service Worker se incrementó a `portal-consultas-v5` pa
 
 - Se ocultan del menú las hojas `CALIBRACION MEDIDORES MASICOS` e `INSP_VALVULAS DE SEGURIDAD`, sin borrar ni modificar las pestañas del Google Sheets.
 - Cada consulta de Transporte detecta el año más reciente presente en sus campos de fecha/período y muestra los registros de ese año. No utiliza el año del calendario del dispositivo. Si la hoja no contiene campos reconocibles con año, conserva sus registros sin filtro.
+
+
+### Icono de instalación
+
+La PWA incluye iconos propios sin marcas: `assets/icon-192.png`, `assets/icon-512.png` y `assets/apple-touch-icon.png`. Se utilizan al instalar el portal en Android y dispositivos compatibles.
