@@ -397,6 +397,7 @@
 
   function recordsForTransport(sheet) {
     const records = [];
+    let order = 0;
     (sheet.sections || []).forEach(section => {
       (section.records || []).forEach((record, index) => {
         const fields = {};
@@ -404,21 +405,45 @@
           const text = safeText(value);
           if (text !== "") fields[key] = text;
         });
-        records.push({
-          title: firstValue(fields, ["PLACA", "PROPIETARIO", "NOMBRE", "RAZÓN SOCIAL", "RAZON SOCIAL"]) ||
+        const item = {
+          title: firstValue(fields, TRANSPORT_PLATE_FIELDS) ||
+            firstValue(fields, ["PROPIETARIO", "NOMBRE", "RAZÓN SOCIAL", "RAZON SOCIAL"]) ||
             (sheet.name + " · Registro " + (index + 1)),
           source: section.title ? (sheet.name + " · " + section.title) : sheet.name,
-          fields
-        });
+          fields,
+          order: order++
+        };
+        item.year = recordYear(item);
+        records.push(item);
       });
     });
 
-    // Se conserva el último año realmente cargado, no el año calendario actual.
-    const years = records.map(recordYear).filter(year => Number.isInteger(year));
-    if (!years.length) return records;
-    const latestYear = Math.max(...years);
-    return records.filter(record => recordYear(record) === latestYear);
+    // Una ficha por vehículo: de cada placa se toma su registro más reciente.
+    // Si ya renovó (por ejemplo en 2027) se muestra ese registro; si no, el del año anterior.
+    // No depende de la fecha en que se suba la información.
+    const latestByPlate = new Map();
+    const withoutPlate = [];
+    records.forEach(record => {
+      const plate = fieldKey(firstValue(record.fields, TRANSPORT_PLATE_FIELDS));
+      if (!plate) { withoutPlate.push(record); return; }
+      const current = latestByPlate.get(plate);
+      const year = record.year ?? -Infinity;
+      const currentYear = current ? (current.year ?? -Infinity) : null;
+      // A igual año gana el registro que aparece más abajo en la hoja.
+      if (!current || year > currentYear || (year === currentYear && record.order > current.order)) {
+        latestByPlate.set(plate, record);
+      }
+    });
+
+    // Solo vehículos cuyo último registro es del año actual o del anterior;
+    // los que no se renuevan desde hace más tiempo se ocultan solos.
+    const minimumYear = ecuadorTodayUtc().getUTCFullYear() - 1;
+    return [...latestByPlate.values(), ...withoutPlate]
+      .filter(record => Number.isInteger(record.year) && record.year >= minimumYear)
+      .sort((a, b) => a.order - b.order);
   }
+
+  const TRANSPORT_PLATE_FIELDS = ["PLACA", "PLACA CABEZAL", "AUTOTANQUE"];
 
   function isExcludedTransportSheet(name) {
     const value = normalize(name).replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
@@ -620,11 +645,12 @@
       name.textContent = sheet.name;
       const count = document.createElement("div");
       count.className = "muted-small";
-      const latestYearRecords = recordsForTransport(sheet);
-      const years = latestYearRecords.map(recordYear).filter(year => Number.isInteger(year));
-      const displayedYear = years.length ? Math.max(...years) : null;
-      count.textContent = latestYearRecords.length + " registros" +
-        (displayedYear ? " · " + displayedYear : " · sin filtro anual");
+      const sheetRecords = recordsForTransport(sheet);
+      const years = sheetRecords.map(record => record.year).filter(year => Number.isInteger(year));
+      const minYear = years.length ? Math.min(...years) : null;
+      const maxYear = years.length ? Math.max(...years) : null;
+      count.textContent = sheetRecords.length + " vehículos" +
+        (maxYear ? " · " + (minYear === maxYear ? maxYear : minYear + "–" + maxYear) : "");
       copy.append(name, count);
       button.append(symbol, copy);
       button.addEventListener("click", () => openTransportSheet(sheet.name));
@@ -805,7 +831,8 @@
 
     const subtitle = document.createElement("div");
     subtitle.className = "result-subtitle";
-    subtitle.textContent = record.source || "";
+    subtitle.textContent = (record.source || "") +
+      (Number.isInteger(record.year) && !safeText(record.source).includes(String(record.year)) ? " · " + record.year : "");
     head.append(title, subtitle);
 
     const compliance = complianceInfo(record);
