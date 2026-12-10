@@ -8,7 +8,7 @@ window.PORTAL_CONFIG = {
   cldhGlpApi: "https://script.google.com/macros/s/AKfycbwi-1s_ddEcj6rDFDGsFWDvgz9em5FtWw8S9H-3WRWv7qS4bXRrn4FlGeDt19cFUuHZ/exec",
 
   // Google Sheets 2: Transporte
-  transporteApi: "https://script.google.com/macros/s/AKfycbz0LyW0VMcgfZeLyl5Zn7G9X7w7iMk5sUXx3KFAJ9EGrR-sDm2qXN7gRMgc9ha3j20s/exec",
+  transporteApi: "https://script.google.com/macros/s/AKfycbwtSErL_Nmy0GXD-tzueoQlMR6L-jFsKWTNvawKii23PjpGLJ7pA1Dxzsy3xTHQb_A9/exec",
 
   // Google Sheets 3: Cuantías domésticas + Catastro industrial.
   // Reemplaza esta dirección por la URL /exec del Apps Script nuevo.
