@@ -92,3 +92,7 @@ footer { padding: 0 16px 25px; text-align: center; color: #8491a1; font-size: 10
 .compliance-badge.bad { color:#a32222; background:#fde8e8; }
 .compliance-badge.pending { color:#87530a; background:#fff0d8; }
 .compliance-badge.unknown { color:#5c6673; background:#edf0f3; }
+
+/* Transporte: color de la tarjeta según vigencia */
+.result-card.tone-good { border-left: 5px solid #1f9d6b; }
+.result-card.tone-bad { border-left: 5px solid #d64545; }

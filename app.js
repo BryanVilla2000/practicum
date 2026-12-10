@@ -257,7 +257,15 @@
       "CORREO ELECTRONICO",
       "VOL. MENSUAL DGS",
       "NRO. COMPROBANTE",
-      "EVALUADOR"
+      "EVALUADOR",
+      // FECHA DE INGRESO se oculta, pero se sigue usando para calcular la FECHA DE VENCIMIENTO.
+      "FECHA DE INGRESO",
+      "MEDIO DE VERIFICACION",
+      "FUNCIONARIO",
+      "FECHA Y HORA DE RESPUESTA",
+      "FECHA Y HORA DE RECEPCION",
+      "FECHA DE SOLICITUD",
+      "PERIODO"
     ],
     catastro: [
       "Nº FORMULARIO",
@@ -268,7 +276,8 @@
       "VOL MENSUAL FUEL-OIL",
       "COMPROBANTE",
       "ESTADO",
-      "FUNCIONARIO"
+      "FUNCIONARIO",
+      "PERIODO"
     ],
     transporteVehiculosGlp: [
       "N° ACTA",
@@ -280,8 +289,20 @@
       "COLUMNA K",
       "COLUMNA 11",
       "PAGO FUERA DOCUMENTO EXTERNO ACTA"
-    ]
+    ],
+    transporteAutotanques: ["ACTA", "PAGO", "SICOHI", "DOCUMENTO EXTERNO"],
+    transporteCisternas: ["ACTA", "N° ACTA", "NUMERO DE TRAMITE", "COMPROBANTE DE PAGO"]
   };
+
+  // Identifica la hoja de Transporte para aplicar sus reglas propias.
+  function transportSheetKind(sheetName) {
+    const name = normalize(sheetName);
+    if (name.includes("plataforma")) return "plataformas";
+    if (name.includes("cisterna")) return "cisternas";
+    if (name.includes("vehiculo")) return "vehiculos";
+    if (name.includes("autotanque")) return "autotanques";
+    return "";
+  }
 
   function fieldKey(value) {
     return normalize(value).replace(/[^a-z0-9]+/g, "");
@@ -291,15 +312,12 @@
     const moduleKey = record.moduleKey || state.module;
     let hidden = HIDDEN_FIELDS[moduleKey] || [];
 
-    // Estos campos se ocultan únicamente en la hoja Vehículos GLP de Transporte.
+    // En Transporte cada hoja tiene su propia lista de campos ocultos.
     if (moduleKey === "transporte") {
-      const sheetName = normalize(record.source || "").split(" · ")[0];
-      const isGlpTransportSheet =
-        (sheetName.includes("vehiculo") && (sheetName.includes("glp") || sheetName.includes("gpl"))) ||
-        (sheetName.includes("autotanque") && (sheetName.includes("glp") || sheetName.includes("gpl")));
-      if (isGlpTransportSheet) {
-        hidden = HIDDEN_FIELDS.transporteVehiculosGlp;
-      }
+      const kind = record.sheetKind || transportSheetKind(safeText(record.source).split(" · ")[0]);
+      if (kind === "vehiculos") hidden = HIDDEN_FIELDS.transporteVehiculosGlp;
+      if (kind === "autotanques") hidden = HIDDEN_FIELDS.transporteAutotanques;
+      if (kind === "cisternas") hidden = HIDDEN_FIELDS.transporteCisternas;
     }
 
     const hiddenKeys = hidden.map(fieldKey).filter(Boolean);
@@ -410,6 +428,8 @@
             firstValue(fields, ["PROPIETARIO", "NOMBRE", "RAZÓN SOCIAL", "RAZON SOCIAL"]) ||
             (sheet.name + " · Registro " + (index + 1)),
           source: section.title ? (sheet.name + " · " + section.title) : sheet.name,
+          moduleKey: "transporte",
+          sheetKind: transportSheetKind(sheet.name),
           fields,
           order: order++
         };
@@ -435,15 +455,77 @@
       }
     });
 
-    // Solo vehículos cuyo último registro es del año actual o del anterior;
-    // los que no se renuevan desde hace más tiempo se ocultan solos.
-    const minimumYear = ecuadorTodayUtc().getUTCFullYear() - 1;
+    // Se muestran los vehículos cuyo último registro es del periodo vigente o del anterior
+    // (este último aparece como CADUCADO); los más antiguos se ocultan solos.
+    const minimumYear = transportPeriodYear() - 1;
     return [...latestByPlate.values(), ...withoutPlate]
       .filter(record => Number.isInteger(record.year) && record.year >= minimumYear)
       .sort((a, b) => a.order - b.order);
   }
 
   const TRANSPORT_PLATE_FIELDS = ["PLACA", "PLACA CABEZAL", "AUTOTANQUE"];
+
+  // El registro de un año vale hasta el 30 de junio del año siguiente.
+  // Del 1 de enero al 30 de junio el periodo vigente es el del año anterior;
+  // desde el 1 de julio pasa a ser el del año en curso.
+  function transportPeriodYear() {
+    const today = ecuadorTodayUtc();
+    return today.getUTCMonth() >= 6 ? today.getUTCFullYear() : today.getUTCFullYear() - 1;
+  }
+
+  function transportComplianceInfo(record) {
+    // En Plataformas solo se muestra el último registro, sin etiqueta de vigencia.
+    if (record.sheetKind === "plataformas" || !Number.isInteger(record.year)) return null;
+    const expiry = "30/06/" + (record.year + 1);
+    if (record.year >= transportPeriodYear()) {
+      return { status: "VIGENTE · HASTA " + expiry, tone: "good", expiry };
+    }
+    return { status: "CADUCADO · VENCIÓ EL " + expiry, tone: "bad", expiry };
+  }
+
+  // Propietario de la cisterna según su código: LG-xx pertenece a LOJAGAS.
+  function cisternOwner(fields) {
+    const code = firstValue(fields, ["CISTERNA", "CESTERNA"]);
+    if (!code) return "";
+    return /^\s*LG(?![A-Z])/i.test(code) ? "LOJAGAS" : "PROPIETARIO EXTERNO";
+  }
+
+  // Cruce de Vehículos GLP con el archivo GLP: por el nombre del depósito vinculado
+  // (sin importar el orden de las palabras) y, si el dueño tiene varios depósitos,
+  // por el cantón de UBICACIÓN. Si no queda exactamente uno, no se adivina.
+  let glpDepotIndex = { source: null, byName: new Map() };
+
+  function depotNameKey(value) {
+    return normalize(value).replace(/[^a-z0-9 ]+/g, " ").split(" ").filter(Boolean).sort().join(" ");
+  }
+
+  function findGlpDepot(record) {
+    const data = getCache("cldh");
+    const glpSheet = data?.hojas?.GLP;
+    if (!glpSheet) return null;
+    if (glpDepotIndex.source !== glpSheet) {
+      const byName = new Map();
+      rowsFromSheet(glpSheet, "GLP").forEach(depot => {
+        const key = depotNameKey(firstValue(depot.fields, ["DISTRIBUIDOR"]));
+        if (!key) return;
+        if (!byName.has(key)) byName.set(key, []);
+        byName.get(key).push(depot);
+      });
+      glpDepotIndex = { source: glpSheet, byName };
+    }
+
+    const key = depotNameKey(firstValue(record.fields, ["DEPÓSITO VINCULADO"]));
+    const candidates = key ? (glpDepotIndex.byName.get(key) || []) : [];
+    if (candidates.length === 1) return candidates[0];
+    if (candidates.length > 1) {
+      const canton = normalize(firstValue(record.fields, ["UBICACIÓN"]));
+      const sameCanton = canton
+        ? candidates.filter(depot => normalize(firstValue(depot.fields, ["CANTÓN"])) === canton)
+        : [];
+      if (sameCanton.length === 1) return sameCanton[0];
+    }
+    return null;
+  }
 
   function isExcludedTransportSheet(name) {
     const value = normalize(name).replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
@@ -485,6 +567,7 @@
   }
 
   function complianceInfo(record) {
+    if (record?.moduleKey === "transporte") return transportComplianceInfo(record);
     if (!record || !["catastro", "cuantias"].includes(record.moduleKey)) return null;
     const fields = record.fields || {};
     const today = ecuadorTodayUtc();
@@ -529,6 +612,27 @@
 
   function displayFields(record) {
     const fields = visibleFields(record);
+    if (record.moduleKey === "transporte") {
+      if (record.sheetKind === "cisternas") {
+        const owner = cisternOwner(record.fields || {});
+        if (owner) return [...fields, ["PROPIETARIO DE LA CISTERNA", owner]];
+      }
+      if (record.sheetKind === "vehiculos") {
+        const depot = findGlpDepot(record);
+        if (!depot) return [...fields, ["DEPÓSITO EN GLP", "No identificado en el archivo GLP"]];
+        const address = [
+          firstValue(depot.fields, ["DIRECCIÓN DEL DEPÓSITO"]),
+          firstValue(depot.fields, ["PARROQUIA"]),
+          firstValue(depot.fields, ["CANTÓN"])
+        ].filter(Boolean).join(", ");
+        return [
+          ...fields,
+          ["CÓDIGO DEL DEPÓSITO", firstValue(depot.fields, ["CÓDIGO ARCERNNR"]) || "No registrado"],
+          ["DIRECCIÓN DEL DEPÓSITO", address || "No registrada"]
+        ];
+      }
+      return fields;
+    }
     const info = complianceInfo(record);
     if (!info) return fields;
     if (record.moduleKey === "cuantias") {
@@ -668,6 +772,10 @@
     state.transportSheet = sheet;
     state.records = recordsForTransport(sheet);
     showSearchView("transporte", sheet.name, "Busque por placa, propietario, código o cualquier dato de esta hoja.");
+    // Vehículos GLP necesita el archivo GLP para mostrar el depósito y su mapa.
+    if (transportSheetKind(sheet.name) === "vehiculos" && !getCache("cldh")) {
+      try { await loadCldh(); } catch (_) { /* La ficha indicará que el depósito no se identificó. */ }
+    }
   }
 
   async function openSearchModule(moduleKey) {
@@ -836,6 +944,8 @@
     head.append(title, subtitle);
 
     const compliance = complianceInfo(record);
+    // En Transporte toda la tarjeta toma el color de su vigencia.
+    if (compliance && record.moduleKey === "transporte") card.classList.add("tone-" + compliance.tone);
     if (compliance) {
       const badge = document.createElement("span");
       badge.className = "compliance-badge " + compliance.tone;
@@ -865,8 +975,11 @@
 
     card.append(head, fields);
 
-    if (record.moduleKey === "glp" || record.moduleKey === "cldh") {
-      const url = mapUrl(record);
+    const isVehicle = record.moduleKey === "transporte" && record.sheetKind === "vehiculos";
+    if (record.moduleKey === "glp" || record.moduleKey === "cldh" || isVehicle) {
+      // En Vehículos GLP el mapa usa las coordenadas del depósito tomadas del archivo GLP.
+      const depot = isVehicle ? findGlpDepot(record) : null;
+      const url = isVehicle ? (depot ? mapUrl(depot) : "") : mapUrl(record);
       const actions = document.createElement("div");
       actions.className = "result-actions";
       if (url) {
@@ -875,12 +988,14 @@
         mapButton.href = url;
         mapButton.target = "_blank";
         mapButton.rel = "noopener noreferrer";
-        mapButton.textContent = "⌖ Ver en el mapa";
+        mapButton.textContent = isVehicle ? "⌖ Ver depósito en el mapa" : "⌖ Ver en el mapa";
         actions.appendChild(mapButton);
       } else {
         const unavailable = document.createElement("span");
         unavailable.className = "map-unavailable";
-        unavailable.textContent = "Ubicación no disponible para este registro";
+        unavailable.textContent = isVehicle
+          ? "Ubicación del depósito no disponible"
+          : "Ubicación no disponible para este registro";
         actions.appendChild(unavailable);
       }
       card.appendChild(actions);
