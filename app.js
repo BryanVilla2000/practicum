@@ -80,7 +80,30 @@
 
   function setCache(name, value) {
     state.caches[name] = value;
-    try { localStorage.setItem("portalConsultas_" + name, JSON.stringify(value)); } catch (_) {}
+    try {
+      localStorage.setItem("portalConsultas_" + name, JSON.stringify(value));
+      // Esta marca solo se actualiza cuando la descarga desde Apps Script fue exitosa.
+      localStorage.setItem("portalConsultas_sync_" + name, new Date().toISOString());
+    } catch (_) {}
+  }
+
+  function getSyncTimestamp(name) {
+    try { return localStorage.getItem("portalConsultas_sync_" + name); } catch (_) { return null; }
+  }
+
+  function formatSyncTimestamp(value) {
+    if (!value) return "fecha no registrada";
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return "fecha no registrada";
+    return new Intl.DateTimeFormat("es-EC", {
+      timeZone: "America/Guayaquil",
+      day: "2-digit",
+      month: "2-digit",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false
+    }).format(date);
   }
 
   function getCache(name) {
@@ -282,6 +305,8 @@
     const hiddenKeys = hidden.map(fieldKey).filter(Boolean);
     return Object.entries(record.fields || {}).filter(([key]) => {
       const normalizedKey = fieldKey(key);
+      // El campo NRO. es un consecutivo interno y no se muestra en ningún módulo.
+      if (normalizedKey === "nro" || normalizedKey === "numero") return false;
       // En Cuantías se reemplaza VIGENCIA (por ejemplo, "180 DÍAS")
       // por la fecha de vencimiento calculada que se muestra más abajo.
       if (moduleKey === "cuantias" && normalizedKey === "vigencia") return false;
@@ -473,15 +498,17 @@
   }
 
   function updateDataInfo() {
-    const parts = [];
+    const lines = [];
     const transport = getCache("transport");
     const cldh = getCache("cldh");
     const catastro = getCache("catastro");
-    if (transport) parts.push("Transporte disponible");
-    if (cldh) parts.push("GLP/CLDH disponible");
-    if (catastro) parts.push("Catastro/Cuantías disponible");
-    $("dataInfo").textContent = parts.length
-      ? parts.join(" · ") + " · Las copias guardadas permiten consultar sin conexión."
+
+    if (transport) lines.push("Transporte · Última sincronización: " + formatSyncTimestamp(getSyncTimestamp("transport")));
+    if (cldh) lines.push("GLP/CLDH · Última sincronización: " + formatSyncTimestamp(getSyncTimestamp("cldh")));
+    if (catastro) lines.push("Catastro/Cuantías · Última sincronización: " + formatSyncTimestamp(getSyncTimestamp("catastro")));
+
+    $("dataInfo").textContent = lines.length
+      ? lines.join("\\n") + "\\nLas copias guardadas permiten consultar sin conexión."
       : "Los datos se cargarán al abrir cada módulo.";
   }
 
