@@ -377,7 +377,22 @@
       if (match) return Number(match[1]);
     }
     const sourceMatch = safeText(record.source).match(/\b(20\d{2})\b/);
-    return sourceMatch ? Number(sourceMatch[1]) : null;
+    if (sourceMatch) return Number(sourceMatch[1]);
+
+    // El "Registro principal" de Transporte no tiene columnas de fecha ni año en el título,
+    // pero sus códigos ARCH lo incluyen (ARCH-VGLP-DDLO-2026-LBA8123, ARCH-2026-47-042610).
+    // Se toma el año más reciente encontrado en esos códigos.
+    let codeYear = null;
+    for (const value of Object.values(fields)) {
+      const codes = safeText(value).match(/\bARCH(?:-[A-Z0-9]+)+/gi) || [];
+      codes.forEach(code => {
+        (code.match(/(?:^|-)(20\d{2})(?=-|$)/g) || []).forEach(part => {
+          const year = Number(part.replace("-", ""));
+          if (codeYear === null || year > codeYear) codeYear = year;
+        });
+      });
+    }
+    return codeYear;
   }
 
   function recordsForTransport(sheet) {
