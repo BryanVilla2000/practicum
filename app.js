@@ -282,6 +282,9 @@
     const hiddenKeys = hidden.map(fieldKey).filter(Boolean);
     return Object.entries(record.fields || {}).filter(([key]) => {
       const normalizedKey = fieldKey(key);
+      // En Cuantías se reemplaza VIGENCIA (por ejemplo, "180 DÍAS")
+      // por la fecha de vencimiento calculada que se muestra más abajo.
+      if (moduleKey === "cuantias" && normalizedKey === "vigencia") return false;
       // No mostrar columnas sin encabezado o con nombres genéricos del Apps Script.
       const genericColumn = !normalizedKey || /^columna(?:[a-z]|\d+)?$/.test(normalizedKey);
       if (genericColumn) return false;
@@ -464,7 +467,7 @@
     const info = complianceInfo(record);
     if (!info) return fields;
     if (record.moduleKey === "cuantias") {
-      return [...fields, ["FECHA DE VENCIMIENTO CALCULADA", info.expiry]];
+      return [...fields, ["FECHA DE VENCIMIENTO", info.expiry]];
     }
     return fields;
   }
