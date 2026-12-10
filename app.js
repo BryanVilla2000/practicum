@@ -228,12 +228,53 @@
   // Las coordenadas se mantienen internamente para generar el enlace al mapa.
   const HIDDEN_FIELDS = {
     glp: ["CODIGO EXTERNO", "LATITUD X", "LONGITUD Y", "FECHA CREACION", "ARTICULO 43"],
-    cldh: ["CORREO ELECTRONICO", "COLUMNA 17"]
+    cldh: ["CORREO ELECTRONICO", "COLUMNA 17"],
+    cuantias: [
+      "NRO FORMULARIO",
+      "CORREO ELECTRONICO",
+      "VOL. MENSUAL DGS",
+      "NRO. COMPROBANTE",
+      "EVALUADOR"
+    ],
+    catastro: [
+      "Nº FORMULARIO",
+      "TELEFONO",
+      "CORREO",
+      "VOL MENSUAL DD1",
+      "VOL MENSUAL DGS",
+      "VOL MENSUAL FUEL-OIL",
+      "COMPROBANTE",
+      "ESTADO",
+      "FUNCIONARIO"
+    ],
+    transporteVehiculosGlp: [
+      "N° ACTA",
+      "TRAMITE EXTERNO",
+      "COMPROBANTE DE INGRESO RECAUDACION",
+      "PERMISO CUERPO DE BOMBEROS",
+      "SICOHI",
+      "VEHICULOS VINCULADOS"
+    ]
   };
 
+  function fieldKey(value) {
+    return normalize(value).replace(/[^a-z0-9]+/g, "");
+  }
+
   function visibleFields(record) {
-    const hidden = (HIDDEN_FIELDS[record.moduleKey || state.module] || []).map(normalize);
-    return Object.entries(record.fields || {}).filter(([key]) => !hidden.includes(normalize(key)));
+    const moduleKey = record.moduleKey || state.module;
+    let hidden = HIDDEN_FIELDS[moduleKey] || [];
+
+    // Estos campos se ocultan únicamente en la hoja Vehículos GLP de Transporte.
+    if (moduleKey === "transporte") {
+      const sheetName = normalize(record.source || "").split(" · ")[0];
+      if (sheetName.includes("vehiculos glp") || sheetName.includes("vehiculos gpl")) {
+        hidden = HIDDEN_FIELDS.transporteVehiculosGlp;
+      }
+    }
+
+    const hiddenKeys = new Set(hidden.map(fieldKey));
+    return Object.entries(record.fields || {}).filter(([key]) => !hiddenKeys.has(fieldKey(key)));
   }
 
   function getCoordinate(fields, kind) {
@@ -584,6 +625,69 @@
     $("searchInput").focus();
   }
 
+  function complianceGroupKey(record) {
+    const fields = record.fields || {};
+    const ruc = normalize(firstValue(fields, ["RUC", "NUMERO RUC", "R.U.C."]));
+    const beneficiary = normalize(firstValue(fields, ["NOMBRE BENEFICIARIO", "BENEFICIARIO", "RAZON SOCIAL", "NOMBRE"]));
+    return [record.moduleKey, ruc, beneficiary].filter(Boolean).join("|") || normalize(record.title);
+  }
+
+  function complianceDateForSort(record) {
+    const fields = record.fields || {};
+    const value = record.moduleKey === "cuantias"
+      ? firstValue(fields, ["FECHA DE INGRESO"])
+      : firstValue(fields, ["FECHA INICIO AUT"]);
+    return parseLocalDate(value)?.getTime() || 0;
+  }
+
+  // En Catastro y Cuantías se priorizan las autorizaciones vigentes por beneficiario.
+  // Si no hay ninguna vigente, se conserva únicamente el registro más reciente.
+  function prioritizeCurrentComplianceRecords(matchingRecords) {
+    if (!matchingRecords.length) return matchingRecords;
+    const moduleKey = matchingRecords[0].moduleKey;
+    if (!["catastro", "cuantias"].includes(moduleKey)) return matchingRecords;
+
+    const allByGroup = new Map();
+    state.records.filter(record => record.moduleKey === moduleKey).forEach(record => {
+      const key = complianceGroupKey(record);
+      if (!allByGroup.has(key)) allByGroup.set(key, []);
+      allByGroup.get(key).push(record);
+    });
+
+    const matchingByGroup = new Map();
+    matchingRecords.forEach(record => {
+      const key = complianceGroupKey(record);
+      if (!matchingByGroup.has(key)) matchingByGroup.set(key, []);
+      matchingByGroup.get(key).push(record);
+    });
+
+    const prioritized = [];
+    matchingByGroup.forEach((matches, key) => {
+      const all = allByGroup.get(key) || matches;
+      const active = all.filter(record => {
+        const status = complianceInfo(record)?.status || "";
+        return status === "VIGENTE" || status.startsWith("VIGENTE ·");
+      });
+
+      if (active.length) {
+        const activeSet = new Set(active);
+        matches.filter(record => activeSet.has(record)).forEach(record => prioritized.push(record));
+        return;
+      }
+
+      const latest = [...all].sort((a, b) => complianceDateForSort(b) - complianceDateForSort(a))[0];
+      if (latest && matches.includes(latest)) prioritized.push(latest);
+      else if (latest) {
+        // Si la búsqueda fue por un dato histórico concreto, se respeta esa coincidencia.
+        // En búsquedas por beneficiario/RUC, el registro más reciente será el que coincida.
+        const latestDate = complianceDateForSort(latest);
+        const latestMatch = [...matches].sort((a, b) => complianceDateForSort(b) - complianceDateForSort(a))[0];
+        if (latestMatch && complianceDateForSort(latestMatch) >= latestDate) prioritized.push(latestMatch);
+      }
+    });
+    return prioritized;
+  }
+
   function search() {
     hideMessage();
     const query = normalize($("searchInput").value);
@@ -597,7 +701,7 @@
     }
 
     const terms = query.split(" ").filter(Boolean);
-    const found = state.records.filter(record => {
+    const matches = state.records.filter(record => {
       const searchable = normalize([
         record.source,
         record.title,
@@ -605,6 +709,7 @@
       ].join(" "));
       return terms.every(term => searchable.includes(term));
     });
+    const found = prioritizeCurrentComplianceRecords(matches);
 
     $("resultCount").textContent = found.length === 1
       ? "Se encontró 1 resultado."
