@@ -164,44 +164,55 @@
     return data;
   }
 
-  async function loadTransport() {
-    try {
-      const data = await jsonp(CONFIG.transporteApi);
-      if (!Array.isArray(data.sheets)) throw new Error("La respuesta de Transporte no contiene hojas.");
-      setCache("transport", data);
-      return data;
-    } catch (error) {
-      const saved = getCache("transport");
-      if (saved) return saved;
-      throw error;
+  // Descarga forzada de cada archivo (solo con el botón Sincronizar o la primera vez).
+  const DATA_SOURCES = {
+    transport: {
+      label: "Transporte",
+      download: async () => {
+        const data = await jsonp(CONFIG.transporteApi);
+        if (!Array.isArray(data.sheets)) throw new Error("La respuesta de Transporte no contiene hojas.");
+        return data;
+      }
+    },
+    cldh: {
+      label: "GLP y CLDH",
+      download: async () => {
+        const data = await fetchJson(CONFIG.cldhGlpApi);
+        if (!data.hojas) throw new Error("La respuesta de GLP/CLDH no contiene hojas.");
+        return data;
+      }
+    },
+    catastro: {
+      label: "Catastro y Cuantías",
+      download: async () => {
+        const data = await jsonp(CONFIG.catastroApi);
+        if (!data.hojas) throw new Error("La respuesta del tercer Sheets no contiene hojas.");
+        return data;
+      }
     }
+  };
+
+  async function downloadData(name) {
+    if (!navigator.onLine) throw new Error("No hay conexión a internet.");
+    const data = await DATA_SOURCES[name].download();
+    setCache(name, data);
+    updateDataInfo();
+    return data;
   }
 
-  async function loadCldh() {
-    try {
-      const data = await fetchJson(CONFIG.cldhGlpApi);
-      if (!data.hojas) throw new Error("La respuesta de GLP/CLDH no contiene hojas.");
-      setCache("cldh", data);
-      return data;
-    } catch (error) {
-      const saved = getCache("cldh");
-      if (saved) return saved;
-      throw error;
+  // Usa la copia guardada; solo descarga si todavía no existe ninguna.
+  async function ensureData(name) {
+    const saved = getCache(name);
+    if (saved) return saved;
+    if (!navigator.onLine) {
+      throw new Error("No hay datos guardados de " + DATA_SOURCES[name].label + ". Conéctese a internet para sincronizar.");
     }
+    return downloadData(name);
   }
 
-  async function loadCatastro() {
-    try {
-      const data = await jsonp(CONFIG.catastroApi);
-      if (!data.hojas) throw new Error("La respuesta del tercer Sheets no contiene hojas.");
-      setCache("catastro", data);
-      return data;
-    } catch (error) {
-      const saved = getCache("catastro");
-      if (saved) return saved;
-      throw error;
-    }
-  }
+  const loadTransport = () => ensureData("transport");
+  const loadCldh = () => ensureData("cldh");
+  const loadCatastro = () => ensureData("catastro");
 
   function rowToFields(headers, row) {
     const fields = {};
@@ -641,47 +652,93 @@
     return fields;
   }
 
-  function updateDataInfo() {
-    const lines = [];
-    const transport = getCache("transport");
-    const cldh = getCache("cldh");
-    const catastro = getCache("catastro");
-
-    if (transport) lines.push("Transporte · Última sincronización: " + formatSyncTimestamp(getSyncTimestamp("transport")));
-    if (cldh) lines.push("GLP/CLDH · Última sincronización: " + formatSyncTimestamp(getSyncTimestamp("cldh")));
-    if (catastro) lines.push("Catastro/Cuantías · Última sincronización: " + formatSyncTimestamp(getSyncTimestamp("catastro")));
-
-    $("dataInfo").textContent = lines.length
-      ? lines.join("\n") + "\nLas copias guardadas permiten consultar sin conexión."
-      : "Los datos se cargarán al abrir cada módulo.";
+  function moduleCacheName(moduleKey) {
+    if (moduleKey === "transporte") return "transport";
+    return MODULES[moduleKey]?.cache || null;
   }
 
-  async function refreshAll(showAlerts = false) {
+  function syncLine(name) {
+    const label = DATA_SOURCES[name].label;
+    return getCache(name)
+      ? label + " · Última sincronización: " + formatSyncTimestamp(getSyncTimestamp(name))
+      : label + " · Sin sincronizar";
+  }
+
+  // El botón Sincronizar y su fecha solo aparecen dentro de cada módulo.
+  function updateDataInfo() {
     const button = $("refreshButton");
+    const info = $("dataInfo");
+    const name = state.module ? moduleCacheName(state.module) : null;
+    renderModuleAvailability();
+
+    if (!name) {
+      button.classList.add("hidden");
+      info.textContent = navigator.onLine ? "" : "Sin conexión: solo puede abrir los módulos que ya sincronizó.";
+      return;
+    }
+
+    button.classList.remove("hidden");
+    if (!button.dataset.busy) {
+      button.textContent = "↻ Sincronizar " + DATA_SOURCES[name].label;
+      button.disabled = !navigator.onLine;
+    }
+
+    const lines = [syncLine(name)];
+    if (name === "transport") lines.push(syncLine("cldh") + " (depósitos de Vehículos GLP)");
+    if (name === "cldh") lines.push("GLP y CLDH vienen del mismo archivo y se sincronizan juntos.");
+    if (name === "catastro") lines.push("Catastro y Cuantías vienen del mismo archivo y se sincronizan juntos.");
+    if (!navigator.onLine) lines.push("Sin conexión: se muestra la copia guardada.");
+    info.textContent = lines.join("\n");
+  }
+
+  // Sin internet solo se puede entrar a los módulos que ya tienen copia guardada.
+  function renderModuleAvailability() {
+    document.querySelectorAll("[data-module]").forEach(button => {
+      const locked = !navigator.onLine && !getCache(moduleCacheName(button.dataset.module));
+      button.disabled = locked;
+      button.classList.toggle("module-locked", locked);
+      let note = button.querySelector(".module-lock");
+      if (locked && !note) {
+        note = document.createElement("small");
+        note.className = "module-lock";
+        note.textContent = "Sin datos guardados · conéctese para sincronizar";
+        button.querySelector(".module-copy")?.appendChild(note);
+      } else if (!locked && note) {
+        note.remove();
+      }
+    });
+  }
+
+  // Sincroniza solo el archivo del módulo abierto.
+  // Transporte descarga también el archivo GLP, que usa Vehículos GLP para los depósitos.
+  async function syncCurrentModule() {
+    const name = moduleCacheName(state.module);
+    if (!name) return;
+    const button = $("refreshButton");
+    const names = name === "transport" ? ["transport", "cldh"] : [name];
+    button.dataset.busy = "1";
     button.disabled = true;
-    button.textContent = "Actualizando…";
+    button.textContent = "Sincronizando…";
     hideMessage();
 
-    const jobs = [
-      ["Transporte", loadTransport],
-      ["GLP y CLDH", loadCldh],
-      ["Catastro y Cuantías", loadCatastro]
-    ];
-    const results = await Promise.allSettled(jobs.map(([, fn]) => fn()));
+    const results = await Promise.allSettled(names.map(downloadData));
     const failures = results
-      .map((result, index) => result.status === "rejected" ? jobs[index][0] + ": " + result.reason.message : null)
+      .map((result, index) => result.status === "rejected"
+        ? DATA_SOURCES[names[index]].label + ": " + result.reason.message : null)
       .filter(Boolean);
 
-    button.disabled = false;
-    button.textContent = "↻ Actualizar datos";
+    delete button.dataset.busy;
     updateDataInfo();
+    if (failures.length) showMessage("No se pudo sincronizar. " + failures.join(" | "));
+    else showMessage(DATA_SOURCES[name].label + " se sincronizó correctamente.");
 
-    if (failures.length) {
-      showMessage("No se pudieron actualizar todos los módulos. " + failures.join(" | "));
-    } else if (showAlerts) {
-      showMessage("Los datos de los tres archivos se actualizaron correctamente.");
+    if (results[0].status !== "fulfilled") return;
+    if (state.module === "transporte") {
+      if (state.transportSheet) await openTransportSheet(state.transportSheet.name);
+      else renderTransportSheets();
+    } else if (state.module) {
+      await openSearchModule(state.module);
     }
-    if (state.module === "transporte") renderTransportSheets();
   }
 
   function hideViews() {
@@ -698,12 +755,14 @@
     $("searchInput").value = "";
     $("results").innerHTML = '<div class="empty-state">Los resultados aparecerán aquí después de pulsar Buscar.</div>';
     $("resultCount").textContent = "Escriba un dato y pulse Buscar.";
+    updateDataInfo();
   }
 
   async function openModule(moduleKey) {
     hideMessage();
     state.module = moduleKey;
     state.transportSheet = null;
+    updateDataInfo();
 
     if (moduleKey === "transporte") {
       hideViews();
@@ -712,6 +771,8 @@
       try {
         await loadTransport();
         renderTransportSheets();
+        // La primera vez también se guarda el archivo GLP para los depósitos de Vehículos GLP.
+        if (!getCache("cldh") && navigator.onLine) loadCldh().catch(() => {});
       } catch (error) {
         $("transportSheets").innerHTML = '<div class="empty-state">No fue posible cargar las hojas. ' + escapeHtml(error.message) + '</div>';
       }
@@ -1000,7 +1061,78 @@
       }
       card.appendChild(actions);
     }
+
+    // Transporte: botón para consultar las especificaciones del vehículo en el SRI.
+    const plate = record.moduleKey === "transporte" ? cleanPlate(firstValue(record.fields || {}, TRANSPORT_PLATE_FIELDS)) : "";
+    if (plate && CONFIG.vehiculoSpecsUrl) {
+      let actions = card.querySelector(".result-actions");
+      if (!actions) {
+        actions = document.createElement("div");
+        actions.className = "result-actions";
+        card.appendChild(actions);
+      }
+      actions.appendChild(createSpecButton(plate));
+    }
     return card;
+  }
+
+  // Deja la placa como la pide el SRI: sin guiones ni espacios y con 4 dígitos
+  // ("LAA1682 (principal)" → "LAA1682", "ABC-123" → "ABC0123").
+  function cleanPlate(value) {
+    const match = safeText(value).toUpperCase().match(/\b([A-Z]{3})[-\s]?(\d{3,4})\b/);
+    if (!match) return "";
+    return match[1] + match[2].padStart(4, "0");
+  }
+
+  async function copyText(text) {
+    try {
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (_) {
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      let ok = false;
+      try { ok = document.execCommand("copy"); } catch (__) {}
+      area.remove();
+      return ok;
+    }
+  }
+
+  function createSpecButton(plate) {
+    const link = document.createElement("a");
+    link.className = "button button-map spec-button";
+    link.href = CONFIG.vehiculoSpecsUrl;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.dataset.plate = plate;
+    link.addEventListener("click", event => {
+      if (!navigator.onLine) {
+        event.preventDefault();
+        return;
+      }
+      // La página del SRI se abre en otra pestaña; la placa queda copiada para pegarla.
+      copyText(plate).then(ok => showMessage(ok
+        ? "Placa " + plate + " copiada. Péguela en la consulta del SRI que se abrió en otra pestaña."
+        : "Escriba la placa " + plate + " en la consulta del SRI que se abrió en otra pestaña."));
+    });
+    updateSpecButton(link);
+    return link;
+  }
+
+  function updateSpecButton(link) {
+    const online = navigator.onLine;
+    link.classList.toggle("is-disabled", !online);
+    link.setAttribute("aria-disabled", String(!online));
+    link.textContent = online ? "🚗 Ver especificaciones del vehículo" : "🚗 Especificaciones: requiere internet";
+  }
+
+  function updateSpecButtons() {
+    document.querySelectorAll(".spec-button").forEach(updateSpecButton);
   }
 
   function escapeHtml(value) {
@@ -1042,9 +1174,11 @@
     button.addEventListener("click", showHome);
   });
 
-  $("refreshButton").addEventListener("click", () => refreshAll(true));
-  window.addEventListener("online", () => { setConnection(); refreshAll(false); });
-  window.addEventListener("offline", setConnection);
+  $("refreshButton").addEventListener("click", syncCurrentModule);
+  // Al cambiar la conexión ya no se descarga nada automáticamente.
+  const onConnectionChange = () => { setConnection(); updateDataInfo(); updateSpecButtons(); };
+  window.addEventListener("online", onConnectionChange);
+  window.addEventListener("offline", onConnectionChange);
 
   setConnection();
   updateDataInfo();

@@ -96,3 +96,9 @@ footer { padding: 0 16px 25px; text-align: center; color: #8491a1; font-size: 10
 /* Transporte: color de la tarjeta según vigencia */
 .result-card.tone-good { border-left: 5px solid #1f9d6b; }
 .result-card.tone-bad { border-left: 5px solid #d64545; }
+
+/* Módulos sin datos guardados cuando no hay internet */
+.module-card.module-locked { opacity: .55; cursor: not-allowed; }
+.module-lock { display: block; margin-top: 4px; color: #a32222; font-weight: 700; }
+/* Botón de especificaciones sin internet */
+.spec-button.is-disabled { opacity: .55; pointer-events: none; }

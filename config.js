@@ -12,5 +12,9 @@ window.PORTAL_CONFIG = {
 
   // Google Sheets 3: Cuantías domésticas + Catastro industrial.
   // Reemplaza esta dirección por la URL /exec del Apps Script nuevo.
-  catastroApi: "https://script.google.com/macros/s/AKfycbxGqXC26jzJ1UIGa7DS_RZavBvzyK7WHHf7RBkIiWKUziM_ceynjaba4d2vhZuj0FS9/exec"
+  catastroApi: "https://script.google.com/macros/s/AKfycbxGqXC26jzJ1UIGa7DS_RZavBvzyK7WHHf7RBkIiWKUziM_ceynjaba4d2vhZuj0FS9/exec",
+
+  // Consulta de especificaciones del vehículo por placa (SRI: Vehículos → Valores a pagar por placa).
+  // El botón copia la placa y abre esta página para pegarla.
+  vehiculoSpecsUrl: "https://srienlinea.sri.gob.ec/sri-en-linea/SriVehiculosWeb/ConsultaValoresPagarVehiculo/Consultas/consultaRubros"
 };
