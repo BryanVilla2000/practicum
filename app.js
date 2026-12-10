@@ -508,7 +508,7 @@
     if (catastro) lines.push("Catastro/Cuantías · Última sincronización: " + formatSyncTimestamp(getSyncTimestamp("catastro")));
 
     $("dataInfo").textContent = lines.length
-      ? lines.join("\\n") + "\\nLas copias guardadas permiten consultar sin conexión."
+      ? lines.join("\n") + "\nLas copias guardadas permiten consultar sin conexión."
       : "Los datos se cargarán al abrir cada módulo.";
   }
 
