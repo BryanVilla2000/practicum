@@ -222,18 +222,25 @@
     const fields = {};
     headers.forEach((header, index) => {
       const label = safeText(header) || ("Columna " + (index + 1));
-      const value = fixRuc(label, safeText(row[index]));
+      const value = fixLostZero(label, safeText(row[index]));
       if (value !== "") fields[label] = value;
     });
     return fields;
   }
 
-  // Google Sheets guarda el RUC como número y borra el cero inicial
-  // ("0701234567001" queda "701234567001"). Ningún RUC válido tiene 12 dígitos,
-  // así que se le devuelve el cero para mostrarlo y buscarlo completo.
-  function fixRuc(label, value) {
-    if (!/\bRUC\b/i.test(label)) return value;
-    return /^\d{12}$/.test(value) ? "0" + value : value;
+  // Google Sheets guarda el RUC y los teléfonos como número y borra el cero inicial
+  // ("0701234567001" queda "701234567001", "0991234567" queda "991234567").
+  // Se devuelve el cero para mostrarlos y buscarlos completos.
+  function fixLostZero(label, value) {
+    if (!/^\d+$/.test(value)) return value;
+    // Ningún RUC válido tiene 12 dígitos.
+    if (/\bRUC\b/i.test(label)) return value.length === 12 ? "0" + value : value;
+    if (/TEL[EÉ]FONO|CELULAR/i.test(label)) {
+      // Celular: 09XXXXXXXX (10 dígitos). Fijo con código de provincia: 0[2-7]XXXXXXX (9 dígitos).
+      if (value.length === 9 && value[0] === "9") return "0" + value;
+      if (value.length === 8 && /^[2-7]/.test(value)) return "0" + value;
+    }
+    return value;
   }
 
   function rowsFromSheet(sheet, source) {
