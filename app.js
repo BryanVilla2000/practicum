@@ -19,25 +19,29 @@
     glp: {
       title: "GLP",
       eyebrow: "DISTRIBUIDORES GLP",
-      description: "Busque por RUC, código, nombre u otro dato del registro.",
+      description: "Busque por RUC, nombre del distribuidor, código ARCERNNR, cantón o parroquia.",
+      placeholder: "Ej.: RUC o nombre del distribuidor",
       cache: "cldh"
     },
     cldh: {
       title: "CLDH",
       eyebrow: "DISTRIBUIDORES CLDH",
-      description: "La búsqueda revisará los registros de Loja y Zamora.",
+      description: "Busque por RUC, nombre del centro, código de registro, propietario, comercializadora o cantón. Se revisan Loja y Zamora.",
+      placeholder: "Ej.: RUC, nombre o código de registro",
       cache: "cldh"
     },
     catastro: {
       title: "Catastro industrial",
       eyebrow: "CATASTRO INDUSTRIAL",
-      description: "Busque por RUC, beneficiario, formulario, autorización o cualquier dato disponible.",
+      description: "Busque por RUC, beneficiario, número de formulario, número de autorización, cantón o actividad.",
+      placeholder: "Ej.: RUC, beneficiario o formulario",
       cache: "catastro"
     },
     cuantias: {
       title: "Cuantías domésticas",
       eyebrow: "CUANTÍAS DOMÉSTICAS",
-      description: "Busque por RUC, beneficiario, formulario, autorización u otro dato del registro.",
+      description: "Busque por RUC, beneficiario, número de formulario, número de autorización, cantón o actividad.",
+      placeholder: "Ej.: RUC, beneficiario o formulario",
       cache: "catastro"
     }
   };
@@ -823,6 +827,30 @@
     });
   }
 
+  // Ayudas de búsqueda según las columnas que realmente tiene cada hoja de Transporte.
+  const TRANSPORT_SEARCH_HELP = {
+    autotanques: {
+      description: "Busque por placa, propietario o número de certificado.",
+      placeholder: "Ej.: placa o propietario"
+    },
+    vehiculos: {
+      description: "Busque por placa, código ARC, propietario, comercializadora o depósito vinculado.",
+      placeholder: "Ej.: placa, código ARC o propietario"
+    },
+    cisternas: {
+      description: "Busque por placa del autotanque o de la cisterna, o por número de certificado.",
+      placeholder: "Ej.: placa del autotanque o de la cisterna"
+    },
+    plataformas: {
+      description: "Busque por placa del cabezal, código ARCH, número de plataforma o propietario.",
+      placeholder: "Ej.: placa del cabezal o propietario"
+    },
+    default: {
+      description: "Busque por placa, propietario o cualquier dato de esta hoja.",
+      placeholder: "Ej.: placa o propietario"
+    }
+  };
+
   async function openTransportSheet(sheetName) {
     const data = getCache("transport");
     const sheet = data?.sheets?.find(item => item.name === sheetName);
@@ -832,7 +860,8 @@
     }
     state.transportSheet = sheet;
     state.records = recordsForTransport(sheet);
-    showSearchView("transporte", sheet.name, "Busque por placa, propietario, código o cualquier dato de esta hoja.");
+    const help = TRANSPORT_SEARCH_HELP[transportSheetKind(sheet.name)] || TRANSPORT_SEARCH_HELP.default;
+    showSearchView("transporte", sheet.name, help.description, help.placeholder);
     // Vehículos GLP necesita el archivo GLP para mostrar el depósito y su mapa.
     if (transportSheetKind(sheet.name) === "vehiculos" && !getCache("cldh")) {
       try { await loadCldh(); } catch (_) { /* La ficha indicará que el depósito no se identificó. */ }
@@ -846,6 +875,7 @@
     $("moduleEyebrow").textContent = config.eyebrow;
     $("searchTitle").textContent = config.title;
     $("searchDescription").textContent = config.description;
+    $("searchInput").placeholder = config.placeholder;
     $("searchInput").value = "";
     $("resultScope").textContent = "";
     $("resultCount").textContent = "Escriba un dato y pulse Buscar.";
@@ -867,8 +897,9 @@
     }
   }
 
-  function showSearchView(moduleKey, title, description) {
+  function showSearchView(moduleKey, title, description, placeholder) {
     hideViews();
+    $("searchInput").placeholder = placeholder;
     $("searchView").classList.remove("hidden");
     $("moduleEyebrow").textContent = "TRANSPORTE";
     $("searchTitle").textContent = title;
@@ -943,6 +974,18 @@
     return prioritized;
   }
 
+  // Datos ocultos en la ficha que igual se pueden buscar
+  // (el número de formulario en Catastro y Cuantías).
+  const HIDDEN_SEARCHABLE_FIELDS = {
+    catastro: ["Nº FORMULARIO"],
+    cuantias: ["NRO FORMULARIO"]
+  };
+
+  function hiddenSearchValues(record) {
+    const names = HIDDEN_SEARCHABLE_FIELDS[record.moduleKey] || [];
+    return names.map(name => firstValue(record.fields || {}, [name])).filter(Boolean);
+  }
+
   function search() {
     hideMessage();
     const query = normalize($("searchInput").value);
@@ -960,7 +1003,8 @@
       const searchable = normalize([
         record.source,
         record.title,
-        ...displayFields(record).flat()
+        ...displayFields(record).flat(),
+        ...hiddenSearchValues(record)
       ].join(" "));
       return terms.every(term => searchable.includes(term));
     });

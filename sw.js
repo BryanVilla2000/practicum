@@ -1,4 +1,4 @@
-const CACHE_NAME = "portal-consultas-v14";
+const CACHE_NAME = "portal-consultas-v15";
 const APP_FILES = [
   "./",
   "./index.html",
