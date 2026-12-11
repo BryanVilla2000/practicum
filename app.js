@@ -222,10 +222,18 @@
     const fields = {};
     headers.forEach((header, index) => {
       const label = safeText(header) || ("Columna " + (index + 1));
-      const value = safeText(row[index]);
+      const value = fixRuc(label, safeText(row[index]));
       if (value !== "") fields[label] = value;
     });
     return fields;
+  }
+
+  // Google Sheets guarda el RUC como número y borra el cero inicial
+  // ("0701234567001" queda "701234567001"). Ningún RUC válido tiene 12 dígitos,
+  // así que se le devuelve el cero para mostrarlo y buscarlo completo.
+  function fixRuc(label, value) {
+    if (!/\bRUC\b/i.test(label)) return value;
+    return /^\d{12}$/.test(value) ? "0" + value : value;
   }
 
   function rowsFromSheet(sheet, source) {
