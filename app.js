@@ -1103,22 +1103,63 @@
     }
   }
 
+  // Antes de salir a la consulta del SRI se guarda dónde estaba el usuario
+  // (hoja de Transporte, texto buscado y desplazamiento) para devolverlo al mismo lugar.
+  const RETURN_KEY = "portalConsultas_retorno";
+  const RETURN_MAX_AGE_MS = 2 * 60 * 60 * 1000;
+
+  function saveReturnPoint() {
+    try {
+      localStorage.setItem(RETURN_KEY, JSON.stringify({
+        module: state.module,
+        sheet: state.transportSheet?.name || null,
+        query: $("searchInput").value,
+        scrollY: window.scrollY,
+        savedAt: Date.now()
+      }));
+    } catch (_) {}
+  }
+
+  function takeReturnPoint() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(RETURN_KEY) || "null");
+      localStorage.removeItem(RETURN_KEY);
+      if (!saved || Date.now() - saved.savedAt > RETURN_MAX_AGE_MS) return null;
+      return saved;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function restoreReturnPoint() {
+    const saved = takeReturnPoint();
+    if (!saved || saved.module !== "transporte" || !saved.sheet) return;
+    await openModule("transporte");
+    if (!getCache("transport")) return;
+    await openTransportSheet(saved.sheet);
+    if (!state.transportSheet) return;
+    $("searchInput").value = saved.query || "";
+    if (saved.query) search();
+    $("searchInput").blur();
+    requestAnimationFrame(() => window.scrollTo(0, saved.scrollY || 0));
+  }
+
   function createSpecButton(plate) {
     const link = document.createElement("a");
     link.className = "button button-map spec-button";
     link.href = CONFIG.vehiculoSpecsUrl;
-    link.target = "_blank";
-    link.rel = "noopener noreferrer";
     link.dataset.plate = plate;
-    link.addEventListener("click", event => {
-      if (!navigator.onLine) {
-        event.preventDefault();
-        return;
-      }
-      // La página del SRI se abre en otra pestaña; la placa queda copiada para pegarla.
-      copyText(plate).then(ok => showMessage(ok
-        ? "Placa " + plate + " copiada. Péguela en la consulta del SRI que se abrió en otra pestaña."
-        : "Escriba la placa " + plate + " en la consulta del SRI que se abrió en otra pestaña."));
+    link.addEventListener("click", async event => {
+      // La consulta del SRI se abre en la misma ventana (pensado para la app instalada
+      // en el celular); se vuelve con la flecha atrás o la ✕ de la barra superior.
+      event.preventDefault();
+      if (!navigator.onLine) return;
+      const ok = await copyText(plate);
+      showMessage(ok
+        ? "Placa " + plate + " copiada. Péguela en la consulta del SRI."
+        : "Escriba la placa " + plate + " en la consulta del SRI.");
+      saveReturnPoint();
+      window.location.href = CONFIG.vehiculoSpecsUrl;
     });
     updateSpecButton(link);
     return link;
@@ -1182,6 +1223,17 @@
 
   setConnection();
   updateDataInfo();
+  restoreReturnPoint().catch(() => {});
+
+  // Si el navegador devuelve la página tal como estaba (caché de atrás/adelante),
+  // no hace falta restaurar nada: solo se descarta el punto de retorno guardado.
+  window.addEventListener("pageshow", event => {
+    if (event.persisted) {
+      takeReturnPoint();
+      hideMessage();
+      updateSpecButtons();
+    }
+  });
 
   if ("serviceWorker" in navigator) {
     window.addEventListener("load", () => {
