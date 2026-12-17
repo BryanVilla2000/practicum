@@ -67,7 +67,13 @@ h3 { margin: 0 0 10px; font-size: 15px; color: var(--navy); }
 .field input, .field select { width: 100%; min-height: 44px; border: 1px solid #cbd7e4; border-radius: 10px; padding: 10px 12px; font-size: 16px; background: #fff; color: var(--text); font-family: inherit; }
 .field input:focus, .field select:focus, .search-form input:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 3px #1d5d911c; }
 .field input.changed { border-color: #d89b2b; background: #fffaf0; }
-.field small { color: var(--muted); font-size: 11px; }
+.field small { color: var(--muted); font-size: 11px; line-height: 1.5; }
+.field-partes { grid-column: span 2; }
+.partes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.partes .field > span { font-weight: 400; color: var(--muted); }
+.ok-text { color: var(--green); font-weight: 700; }
+.bad-text { color: var(--red); font-weight: 700; }
+@media (max-width: 580px) { .field-partes { grid-column: auto; } }
 .check { display: flex; align-items: center; gap: 7px; min-height: 44px; font-size: 12px; color: var(--muted); }
 .tabs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 4px; margin-bottom: 16px; border-bottom: 1px solid var(--line); }
 .tab { flex: none; border: 0; border-radius: 9px 9px 0 0; padding: 10px 13px; background: transparent; color: var(--muted); font-weight: 700; font-size: 13px; cursor: pointer; font-family: inherit; border-bottom: 3px solid transparent; }

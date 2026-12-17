@@ -17,6 +17,11 @@
   ];
   const PRODUCTOS = [{ id: "ECOPAIS", label: "Ecopaís" }, { id: "DIESEL", label: "Diésel P." }];
   const VOLUMENES_BASE = [990, 1980, 2970, 3960, 4950, 5940, 9900];
+  // Control del stock inicial de Mov. Ecopaís: debe coincidir con Existencias + fondo de tanques.
+  const CONTROLES = {
+    "ecopais.C": { seccion: "existencias", col: "D", fondo: "premezcla", texto: "Existencias premezcla + fondo" },
+    "ecopais.G": { seccion: "existencias", col: "F", fondo: "etanol", texto: "Existencias etanol + fondo" }
+  };
 
   const state = {
     activo: null,      // datos del mes en curso (para registrar)
@@ -340,6 +345,17 @@
             if (c.tipo === "texto") {
               return `<label class="field"><span>${esc(c.etiqueta)}</span><input type="text" data-campo="${esc(c.id)}" data-tipo="texto" data-original="${esc(val)}" value="${esc(val)}"></label>`;
             }
+            if (c.tipo === "partes") {
+              const lista = Array.isArray(reg[c.id]) ? reg[c.id] : [];
+              const n = Math.max(c.partes || 2, lista.length);
+              let casillas = "";
+              for (let i = 0; i < n; i++) {
+                const v = lista[i] === undefined ? "" : String(lista[i]);
+                casillas += `<label class="field"><span>Valor ${i + 1}</span><input type="number" step="any" inputmode="decimal" data-campo="${esc(c.id)}" data-tipo="partes" data-parte="${i}" data-original="${esc(v)}" value="${esc(v)}"></label>`;
+              }
+              return `<div class="field field-partes"><span>${esc(c.etiqueta)}</span><div class="partes">${casillas}</div>
+                <small data-total-de="${esc(c.id)}">${textoTotalPartes(id, c.id, lista)}</small></div>`;
+            }
             if (c.tipo === "suma") {
               return `<label class="field"><span>${esc(c.etiqueta)}</span><input type="text" inputmode="decimal" data-campo="${esc(c.id)}" data-tipo="suma" data-original="${esc(val)}" value="${esc(val)}" placeholder="Ej.: 33937 + 42068"><small data-total-de="${esc(c.id)}">Total: ${fmt(reg[c.id])}</small></label>`;
             }
@@ -360,6 +376,35 @@
           <span class="muted-small">Se guardan solo los campos que cambió (en amarillo). Deje vacío para borrar.</span>
         </div>
       </form>${calc}`;
+  }
+
+  function textoTotalPartes(seccion, campo, lista) {
+    const total = suma(lista);
+    let t = "Total que se guarda: <strong>" + (lista.length ? nf.format(total) : "—") + "</strong>";
+    if (lista.length > 1) t += " (=" + lista.map((x) => nf.format(x)).join(" + ") + ")";
+    const ctl = CONTROLES[seccion + "." + campo];
+    const r = regDatos();
+    const base = ctl && r.registros[ctl.seccion] && r.registros[ctl.seccion][state.fecha] ? r.registros[ctl.seccion][state.fecha][ctl.col] : "";
+    if (ctl && typeof base === "number" && lista.length) {
+      const esperado = base + ((r.fondos && r.fondos[ctl.fondo]) || 0);
+      const dif = Math.round((total - esperado) * 100) / 100;
+      t += dif === 0
+        ? `<br><span class="ok-text">✔ Cuadra con ${esc(ctl.texto)} (${nf.format(esperado)})</span>`
+        : `<br><span class="bad-text">⚠ No cuadra con ${esc(ctl.texto)} (${nf.format(esperado)}): diferencia ${nf.format(dif)} gal</span>`;
+    }
+    return t;
+  }
+
+  function partesDe(form, campo) {
+    const nums = [];
+    let error = false;
+    form.querySelectorAll(`input[data-campo="${campo}"][data-tipo="partes"]`).forEach((inp) => {
+      const t = inp.value.trim();
+      if (!t) return;
+      const n = Number(t);
+      if (!isFinite(n)) error = true; else nums.push(n);
+    });
+    return error ? null : nums;
   }
 
   function kv(etiqueta, v, formato) {
@@ -391,7 +436,11 @@
     form.querySelectorAll("input[data-campo]").forEach((inp) => {
       if (inp.value.trim() === inp.dataset.original.trim()) return;
       const tipo = inp.dataset.tipo;
-      if (tipo === "suma") {
+      if (tipo === "partes") {
+        const v = partesDe(form, inp.dataset.campo);
+        if (v === null) error = "Hay un número no válido.";
+        else valores[inp.dataset.campo] = v;
+      } else if (tipo === "suma") {
         const v = leerSuma(inp.value);
         if (v === null) error = "Revise el campo con sumas: solo números separados por +.";
         else valores[inp.dataset.campo] = v;
@@ -771,6 +820,11 @@
       const inp = e.target;
       if (!inp.dataset || inp.dataset.original === undefined) return;
       inp.classList.toggle("changed", inp.value.trim() !== inp.dataset.original.trim());
+      if (inp.dataset.tipo === "partes") {
+        const v = partesDe(cont.querySelector("#seccionForm"), inp.dataset.campo);
+        const t = cont.querySelector(`[data-total-de="${inp.dataset.campo}"]`);
+        if (t) t.innerHTML = v === null ? "Revise los números." : textoTotalPartes(state.tab, inp.dataset.campo, v);
+      }
       if (inp.dataset.tipo === "suma") {
         const v = leerSuma(inp.value);
         const t = cont.querySelector(`[data-total-de="${inp.dataset.campo}"]`);
