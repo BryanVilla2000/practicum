@@ -20,6 +20,7 @@
 
   const state = {
     activo: null,      // datos del mes en curso (para registrar)
+    anterior: null,    // datos del mes anterior mientras se puede completar
     datos: null,       // datos del mes que se está consultando
     mesSel: "",
     vista: "home",
@@ -242,22 +243,54 @@
     return Object.keys(state.pend.gasolineras).length + Object.keys(state.pend.industriales).length;
   }
 
+  // Datos del mes al que pertenece la fecha elegida en el registro.
+  function regDatos() {
+    const ant = state.activo.mesAnterior;
+    if (ant && state.fecha.slice(0, 7) === ant.clave && state.anterior && state.anterior.clave === ant.clave) return state.anterior;
+    return state.activo;
+  }
+
+  async function cargarAnterior() {
+    const ant = state.activo.mesAnterior;
+    if (!ant) return false;
+    if (state.anterior && state.anterior.clave === ant.clave) return true;
+    const cache = store.get("mes:" + ant.clave);
+    if (cache) { state.anterior = cache; }
+    if (!navigator.onLine) return !!cache;
+    try {
+      const d = await apiGet({ accion: "datos", mes: ant.clave });
+      guardarEnCache(d);
+      state.anterior = d;
+      return true;
+    } catch (err) {
+      aviso("No se pudo abrir " + ant.titulo + ": " + err.message, true);
+      return !!cache;
+    }
+  }
+
   function renderRegistro() {
     const a = state.activo;
-    $("registroTitle").textContent = "Registro diario · " + a.titulo;
+    const ant = a.mesAnterior;
+    const dias = diasDelMes(a);
+    const inp = $("regDate");
+    inp.min = ant ? ant.clave + "-01" : dias[0];
+    inp.max = dias[dias.length - 1];
+    const enAnterior = !!(ant && state.fecha && state.fecha.slice(0, 7) === ant.clave && state.anterior && state.anterior.clave === ant.clave);
+    if (!enAnterior && (!state.fecha || !dias.includes(state.fecha))) state.fecha = limitarFecha(hoyYmd(), a);
+    inp.value = state.fecha;
+    const r = regDatos();
+    $("registroTitle").textContent = "Registro diario · " + r.titulo;
+
     const bloqueo = $("registroLocked");
-    if (state.datos.estado !== "activo") {
-      bloqueo.innerHTML = `Está consultando <strong>${esc(state.datos.titulo)}</strong>, que es un mes cerrado. El registro se hace en el mes en curso (<strong>${esc(a.titulo)}</strong>).`;
+    if (r !== a) {
+      bloqueo.innerHTML = `⚠️ Está registrando en <strong>${esc(r.titulo)}</strong>, un mes ya cerrado. Puede completarlo hasta el <strong>${esc(fechaLarga(ant.hasta))}</strong>; los datos se guardan en su copia del Histórico.`;
+      bloqueo.classList.remove("hidden");
+    } else if (ant) {
+      bloqueo.innerHTML = `Todavía puede completar <strong>${esc(ant.titulo)}</strong> hasta el <strong>${esc(fechaLarga(ant.hasta))}</strong>: elija una fecha de ese mes.`;
       bloqueo.classList.remove("hidden");
     } else {
       bloqueo.classList.add("hidden");
     }
-    const dias = diasDelMes(a);
-    const inp = $("regDate");
-    inp.min = dias[0];
-    inp.max = dias[dias.length - 1];
-    if (!state.fecha || !dias.includes(state.fecha)) state.fecha = limitarFecha(hoyYmd(), a);
-    inp.value = state.fecha;
 
     $("regTabs").innerHTML = TABS.map((t) => {
       const lleno = tabConDatos(t.id);
@@ -270,7 +303,7 @@
   }
 
   function tabConDatos(id) {
-    const a = state.activo, f = state.fecha;
+    const a = regDatos(), f = state.fecha;
     if (id === "gasolineras") return a.gasolineras.some((e) => e.dias[f]);
     if (id === "industriales") return a.industriales.some((e) => e.dias[f]);
     const sec = a.esquema.find((s) => s.id === id);
@@ -285,7 +318,7 @@
   }
 
   function renderSeccion(id) {
-    const a = state.activo;
+    const a = regDatos();
     const sec = a.esquema.find((s) => s.id === id);
     const reg = (a.registros[id] && a.registros[id][state.fecha]) || null;
     if (!reg) {
@@ -384,7 +417,14 @@
     if (boton) { boton.disabled = true; boton.textContent = "Guardando…"; }
     try {
       const d = await apiPost(cuerpo);
-      usarActivo(d);
+      if (d.estado === "activo") {
+        usarActivo(d);
+      } else {
+        guardarEnCache(d);
+        state.anterior = d;
+        if (state.datos && state.datos.clave === d.clave) state.datos = d;
+        if (state.activo && d.meses) { state.activo.meses = d.meses; pintarMeses(); }
+      }
       aviso(ok);
       return true;
     } catch (err) {
@@ -458,7 +498,7 @@
   }
 
   function renderDespachos(tipo) {
-    const lista = destinos(tipo, state.activo);
+    const lista = destinos(tipo, regDatos());
     state._destinos = lista;
     const conDatos = lista.filter((d) => PRODUCTOS.some((p) => (viajesDe(tipo, d, p.id) || []).length) ||
       PRODUCTOS.some((p) => state.pend[tipo][d.filas[p.id] + "|" + p.id]));
@@ -703,6 +743,16 @@
       if (pendientes() && !window.confirm("Tiene despachos sin guardar de otra fecha. ¿Descartarlos?")) { e.target.value = state.fecha; return; }
       state.pend = { gasolineras: {}, industriales: {} };
       state.fecha = e.target.value;
+      const ant = state.activo.mesAnterior;
+      if (ant && state.fecha.slice(0, 7) === ant.clave) {
+        e.target.disabled = true;
+        cargarAnterior().then((ok) => {
+          e.target.disabled = false;
+          if (!ok) state.fecha = "";
+          renderRegistro();
+        });
+        return;
+      }
       renderRegistro();
     });
     $("regTabs").addEventListener("click", (e) => {
