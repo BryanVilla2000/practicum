@@ -1,6 +1,6 @@
 // Service Worker de la app de Fiscalización (carpeta enviarInfo).
 // Solo administra sus propias cachés (prefijo enviar-info-) para no borrar las del portal principal.
-const CACHE_NAME = "enviar-info-v1";
+const CACHE_NAME = "enviar-info-v2";
 const APP_FILES = [
   "./",
   "./index.html",
