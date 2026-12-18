@@ -10,7 +10,7 @@
     { id: "existencias", label: "Existencias" },
     { id: "ingresos", label: "Ingresos y despachos" },
     { id: "ecopais", label: "Mov. Ecopaís" },
-    { id: "actas", label: "Dif. actas" },
+    { id: "actas", label: "Dif. actas (consulta)" },
     { id: "gasolineras", label: "Gasolineras", despachos: true },
     { id: "industriales", label: "Industriales", despachos: true },
     { id: "mopro", label: "Mopro (temperaturas)" }
@@ -378,6 +378,14 @@
           }).join("")}
         </div>
       </fieldset>`).join("");
+    if (!sec.campos.length) {
+      $("regContent").innerHTML = `
+        <div class="empty-state">Esta hoja no se llena: se calcula sola con lo registrado en Mov. Ecopaís, Ingresos y Industriales. Aquí solo puede revisar si concuerda.</div>
+        <div class="calc-box"><h3>Control del día</h3>
+          <div class="kv-grid">${sec.calculados.map((c) => kv(c.etiqueta, reg[c.id], c.formato)).join("")}</div>
+        </div>`;
+      return;
+    }
     const calc = sec.calculados.length ? `
       <div class="calc-box">
         <h3>Calculado por la hoja (después de guardar)</h3>
