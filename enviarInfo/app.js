@@ -55,6 +55,13 @@
     return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
   }
 
+  // Los datos se registran al día siguiente: por defecto se propone la fecha de ayer.
+  function ayerYmd() {
+    const d = new Date();
+    d.setDate(d.getDate() - 1);
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+  }
+
   function fechaLarga(ymd) {
     const [y, m, d] = ymd.split("-").map(Number);
     return new Date(y, m - 1, d).toLocaleDateString("es-EC", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
@@ -289,7 +296,7 @@
     inp.min = ant ? ant.clave + "-01" : dias[0];
     inp.max = dias[dias.length - 1];
     const enAnterior = !!(ant && state.fecha && state.fecha.slice(0, 7) === ant.clave && state.anterior && state.anterior.clave === ant.clave);
-    if (!enAnterior && (!state.fecha || !dias.includes(state.fecha))) state.fecha = limitarFecha(hoyYmd(), a);
+    if (!enAnterior && (!state.fecha || !dias.includes(state.fecha))) state.fecha = limitarFecha(ayerYmd(), a);
     inp.value = state.fecha;
     const r = regDatos();
     $("registroTitle").textContent = "Registro diario · " + r.titulo;
@@ -661,7 +668,7 @@
     const inp = $("diaDate");
     inp.min = dias[0];
     inp.max = dias[dias.length - 1];
-    if (!inp.value || !dias.includes(inp.value)) inp.value = limitarFecha(hoyYmd(), d);
+    if (!inp.value || !dias.includes(inp.value)) inp.value = limitarFecha(ayerYmd(), d);
     const f = inp.value;
 
     const tarjetas = d.esquema.map((sec) => {
