@@ -218,6 +218,14 @@
 
   /* ---------------- navegación ---------------- */
 
+  /** Tras guardar: limpia lo escrito en pantalla y vuelve al menú principal. */
+  function volverAlInicio() {
+    state.pend = { gasolineras: {}, industriales: {} };
+    const cont = $("regContent");
+    if (cont) cont.innerHTML = "";
+    irA("home");
+  }
+
   function irA(vista) {
     state.vista = vista;
     document.querySelectorAll(".view").forEach((v) => v.classList.add("hidden"));
@@ -456,7 +464,8 @@
     if (!Object.keys(valores).length) { aviso("No hay cambios para guardar."); return; }
     const clave = claveRegistro();
     if (!clave) return;
-    await enviar({ accion: "guardarSeccion", clave, fecha: state.fecha, seccion: form.dataset.seccion, valores }, form.querySelector("button[type=submit]"), "Guardado en el Google Sheet.");
+    const ok = await enviar({ accion: "guardarSeccion", clave, fecha: state.fecha, seccion: form.dataset.seccion, valores }, form.querySelector("button[type=submit]"), "Guardado en el Google Sheet.");
+    if (ok) volverAlInicio();
   }
 
   async function enviar(cuerpo, boton, ok) {
@@ -632,6 +641,7 @@
     state.pend[tipo] = {};
     const ok = await enviar({ accion: "guardarDespachos", clave, fecha: state.fecha, tipo, cambios }, boton, "Despachos guardados.");
     if (!ok) { state.pend[tipo] = pend; render(); }
+    else volverAlInicio();
   }
 
   async function cerrarMes() {
