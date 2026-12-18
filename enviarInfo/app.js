@@ -380,6 +380,7 @@
       </fieldset>`).join("");
     if (!sec.campos.length) {
       $("regContent").innerHTML = `
+        ${dondeSeGuarda(`no guarda nada · solo lee la hoja <strong>${esc(sec.hoja || sec.titulo)}</strong>, fila <strong>${reg._fila || "—"}</strong>`)}
         <div class="empty-state">Esta hoja no se llena: se calcula sola con lo registrado en Mov. Ecopaís, Ingresos y Industriales. Aquí solo puede revisar si concuerda.</div>
         <div class="calc-box"><h3>Control del día</h3>
           <div class="kv-grid">${sec.calculados.map((c) => kv(c.etiqueta, reg[c.id], c.formato)).join("")}</div>
@@ -392,6 +393,7 @@
         <div class="kv-grid">${sec.calculados.map((c) => kv(c.etiqueta, reg[c.id], c.formato)).join("")}</div>
       </div>` : "";
     $("regContent").innerHTML = `
+      ${dondeSeGuarda(`hoja <strong>${esc(sec.hoja || sec.titulo)}</strong> · fila <strong>${reg._fila || "—"}</strong> (${esc(fechaLarga(state.fecha))})`)}
       <form id="seccionForm" data-seccion="${esc(id)}">
         ${html}
         <div class="form-actions">
@@ -560,14 +562,38 @@
     const k = fila + "|" + prod;
     if (state.pend[tipo][k]) return state.pend[tipo][k];
     const dia = destino.dias[state.fecha];
-    return (dia && dia[prod]) || [];
+    // Un 0 escrito en la hoja no es un viaje.
+    return ((dia && dia[prod]) || []).filter((v) => v !== 0);
   }
 
   function volumenesFrecuentes(lista) {
     const cuenta = {};
-    lista.forEach((d) => Object.values(d.dias).forEach((dia) => PRODUCTOS.forEach((p) => (dia[p.id] || []).forEach((v) => { cuenta[v] = (cuenta[v] || 0) + 1; }))));
+    lista.forEach((d) => Object.values(d.dias).forEach((dia) => PRODUCTOS.forEach((p) => (dia[p.id] || []).forEach((v) => { if (v > 0) cuenta[v] = (cuenta[v] || 0) + 1; }))));
     const top = Object.entries(cuenta).sort((x, y) => y[1] - x[1]).slice(0, 8).map((x) => Number(x[0])).sort((x, y) => x - y);
     return top.length >= 4 ? top : VOLUMENES_BASE;
+  }
+
+  function colLetra(n) {
+    let t = "";
+    while (n > 0) { const m = (n - 1) % 26; t = String.fromCharCode(65 + m) + t; n = Math.floor((n - 1) / 26); }
+    return t;
+  }
+
+  function colNum(letras) {
+    return letras.split("").reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0);
+  }
+
+  function dondeSeGuarda(texto) {
+    return `<div class="save-where">📄 Se guarda en: ${texto}</div>`;
+  }
+
+  function dondeDespachos(tipo) {
+    const dia = Number(state.fecha.slice(8, 10));
+    if (tipo === "gasolineras") {
+      return dondeSeGuarda(`hoja <strong>(6) Dato diario</strong> · columna <strong>${colLetra(colNum("N") + dia - 1)}</strong> (día ${dia}) · en la fila de cada gasolinera y producto`);
+    }
+    const c = colNum("J") + 2 * (dia - 1);
+    return dondeSeGuarda(`hoja <strong>(7) Industrial</strong> · columnas <strong>${colLetra(c)}</strong> (Ecopaís) y <strong>${colLetra(c + 1)}</strong> (Diésel) del día ${dia} · en la fila de cada cliente`);
   }
 
   function renderDespachos(tipo) {
@@ -581,6 +607,7 @@
     const nombreTipo = tipo === "gasolineras" ? "gasolinera" : "cliente industrial";
 
     $("regContent").innerHTML = `
+      ${dondeDespachos(tipo)}
       <form id="despachoForm" class="dispatch-form" autocomplete="off">
         <label class="field"><span>${tipo === "gasolineras" ? "Gasolinera" : "Cliente industrial"}</span>
           <input id="destInput" list="destList" placeholder="Escriba el nombre, ${tipo === "gasolineras" ? "código ARCH o cantón" : "RUC o comercializadora"}">
@@ -593,7 +620,7 @@
         <button class="button button-primary" type="submit">Agregar</button>
       </form>
       <div class="quick" aria-label="Volúmenes frecuentes">${volumenesFrecuentes(lista).map((v) => `<button type="button" data-vol="${v}">${nf.format(v)}</button>`).join("")}</div>
-      <div class="totals-bar"><span><strong>${fechaLarga(state.fecha)}</strong></span><span>Ecopaís: <strong>${nf.format(tot.ECOPAIS)}</strong> gal</span><span>Diésel: <strong>${nf.format(tot.DIESEL)}</strong> gal</span><span>${conDatos.length} ${nombreTipo}${conDatos.length === 1 ? "" : "s"}</span></div>
+      <div class="totals-bar"><span><strong>${fechaLarga(state.fecha)}</strong></span><span>Ecopaís: <strong>${nf.format(tot.ECOPAIS)}</strong> gal</span><span>Diésel: <strong>${nf.format(tot.DIESEL)}</strong> gal</span><span>${conDatos.length} ${conDatos.length === 1 ? nombreTipo : (tipo === "gasolineras" ? "gasolineras" : "clientes industriales")}</span></div>
       <div class="form-actions">
         <button id="guardarDespachos" class="button button-primary" type="button" ${n ? "" : "disabled"}>Guardar despachos${n ? " (" + n + " cambio" + (n === 1 ? "" : "s") + ")" : ""}</button>
         ${n ? '<button id="descartarDespachos" class="button button-outline" type="button">Descartar cambios</button>' : '<span class="muted-small">Cada viaje se guarda en la celda del día como =viaje1+viaje2…</span>'}

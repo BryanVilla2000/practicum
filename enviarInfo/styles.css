@@ -158,3 +158,6 @@ footer { padding: 0 16px 25px; text-align: center; color: #8491a1; font-size: 10
   .search-actions { display: grid; grid-template-columns: 1fr 1fr; }
   .search-actions .button { width: 100%; }
 }
+
+.save-where { margin: 0 0 14px; padding: 9px 12px; border-radius: 10px; background: #eef4fb; color: var(--muted); font-size: 13px; }
+.save-where strong { color: var(--text); }
