@@ -107,6 +107,25 @@
           </label>
         </div>
 
+        <div class="esc-subir">
+          <label class="button button-light">📎 Subir escaneado<input id="escArchivo" type="file" accept="application/pdf,image/*"></label>
+          <span class="muted-small">PDF o foto. Se lee en este dispositivo; el archivo no se envía ni se guarda.</span>
+        </div>
+        <div id="escPanel" class="esc-panel hidden">
+          <div class="esc-barra">
+            <strong id="escNombre"></strong>
+            <button id="escAnterior" class="button button-outline button-small" type="button" aria-label="Página anterior">‹</button>
+            <span id="escPagina" class="muted-small"></span>
+            <button id="escSiguiente" class="button button-outline button-small" type="button" aria-label="Página siguiente">›</button>
+            <button id="escMenos" class="button button-outline button-small" type="button" aria-label="Alejar">−</button>
+            <button id="escMas" class="button button-outline button-small" type="button" aria-label="Acercar">+</button>
+            <button id="escGirar" class="button button-outline button-small" type="button">⟳ Girar</button>
+            <button id="escQuitar" class="button button-danger button-small" type="button">Quitar</button>
+          </div>
+          <p id="escEstado" class="muted-small" role="status"></p>
+          <div class="esc-visor"><div id="escHoja" class="esc-hoja"></div></div>
+        </div>
+
         <div id="regTabs" class="tabs" role="tablist"></div>
         <div id="regContent"></div>
 
@@ -194,5 +213,6 @@
 
   <script src="./config.js"></script>
   <script src="./app.js"></script>
+  <script src="./escaner.js"></script>
 </body>
 </html>

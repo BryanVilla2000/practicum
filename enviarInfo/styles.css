@@ -155,3 +155,20 @@ footer { padding: 0 16px 25px; text-align: center; color: #8491a1; font-size: 10
   .search-actions { display: grid; grid-template-columns: 1fr 1fr; }
   .search-actions .button { width: 100%; }
 }
+
+/* Documento escaneado */
+.esc-subir { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+.esc-subir label { position: relative; overflow: hidden; }
+.esc-subir input { position: absolute; inset: 0; opacity: 0; cursor: pointer; font-size: 0; }
+.esc-subir label:focus-within { box-shadow: 0 0 0 3px #1d5d9140; }
+.esc-panel { position: sticky; top: 0; z-index: 5; margin-bottom: 16px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: #fff; box-shadow: var(--shadow); }
+.esc-barra { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.esc-barra strong { flex: 1 1 140px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--navy); }
+.esc-panel p { margin: 8px 0; }
+.esc-visor { max-height: 42vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: #e9eef4; }
+.esc-hoja { position: relative; }
+.esc-hoja canvas { display: block; width: 100%; height: auto; }
+.esc-num { position: absolute; padding: 0; border: 1px solid #1d5d91; border-radius: 3px; background: #1d5d9122; cursor: pointer; }
+.esc-num:hover, .esc-num:focus-visible { background: #1d5d9155; outline: none; }
+.esc-num.dudoso { border-color: #d89b2b; background: #d89b2b33; }
+.field input.esc-destino { border-color: var(--blue); box-shadow: 0 0 0 3px #1d5d9133; }
