@@ -13,7 +13,7 @@
     { id: "actas", label: "Dif. actas (consulta)" },
     { id: "gasolineras", label: "Gasolineras", despachos: true },
     { id: "industriales", label: "Industriales", despachos: true },
-    { id: "mopro", label: "Mopro (temperaturas)" }
+    { id: "mopro", label: "Mopro (responsables)" }
   ];
   const PRODUCTOS = [{ id: "ECOPAIS", label: "Ecopaís" }, { id: "DIESEL", label: "Diésel P." }];
   const VOLUMENES_BASE = [990, 1980, 2970, 3960, 4950, 5940, 9900];
@@ -31,6 +31,7 @@
     vista: "home",
     tab: "existencias",
     fecha: "",
+    corregir: "",      // "pestaña|fecha" cuyos datos guardados se están corrigiendo
     pend: { gasolineras: {}, industriales: {} },
     buscarTipo: "gasolineras",
     ocupado: false
@@ -225,9 +226,10 @@
 
   /* ---------------- navegación ---------------- */
 
-  /** Tras guardar: limpia lo escrito en pantalla y vuelve al menú principal. */
+  /** Tras guardar o salir: limpia lo escrito en pantalla y vuelve al menú principal. */
   function volverAlInicio() {
     state.pend = { gasolineras: {}, industriales: {} };
+    state.corregir = "";
     const cont = $("regContent");
     if (cont) cont.innerHTML = "";
     irA("home");
@@ -322,6 +324,9 @@
     else renderSeccion(tab.id);
   }
 
+  // Las temperaturas ya no se registran desde la app.
+  const sinTemperaturas = (lista) => lista.filter((c) => !/\btemp(eratura|\.)/i.test((c.grupo || "") + " " + c.etiqueta));
+
   function tabConDatos(id) {
     const a = regDatos(), f = state.fecha;
     if (id === "gasolineras") return a.gasolineras.some((e) => e.dias[f]);
@@ -329,7 +334,11 @@
     const sec = a.esquema.find((s) => s.id === id);
     const reg = a.registros[id] && a.registros[id][f];
     if (!sec || !reg) return false;
-    return sec.campos.some((c) => { const v = reg[c.id]; return Array.isArray(v) ? v.length : v !== "" && v != null; });
+    return sinTemperaturas(sec.campos).some((c) => tieneValor(reg[c.id]));
+  }
+
+  function tieneValor(v) {
+    return Array.isArray(v) ? v.length > 0 : v !== "" && v != null;
   }
 
   function valorInput(campo, v) {
@@ -340,13 +349,23 @@
   function renderSeccion(id) {
     const a = regDatos();
     const sec = a.esquema.find((s) => s.id === id);
+    const campos = sinTemperaturas(sec.campos);
+    const calculados = sinTemperaturas(sec.calculados);
     const reg = (a.registros[id] && a.registros[id][state.fecha]) || null;
     if (!reg) {
       $("regContent").innerHTML = `<div class="empty-state">No se encontró la fila del ${esc(state.fecha)} en la hoja ${esc(sec.titulo)}.</div>`;
       return;
     }
+    // Los campos salen vacíos; lo ya guardado se muestra debajo y solo se carga al pulsar "Corregir lo guardado".
+    const hayGuardado = campos.some((c) => tieneValor(reg[c.id]));
+    const corregir = hayGuardado && state.corregir === id + "|" + state.fecha;
+    const guardado = (c) => {
+      const v = reg[c.id];
+      if (corregir || !tieneValor(v)) return "";
+      return `<small>Guardado: <strong>${esc(Array.isArray(v) && v.length > 1 ? v.map((x) => nf.format(x)).join(" + ") + " = " + fmt(v) : fmt(v))}</strong></small>`;
+    };
     const grupos = [];
-    sec.campos.forEach((c) => {
+    campos.forEach((c) => {
       let g = grupos.find((x) => x.nombre === c.grupo);
       if (!g) grupos.push(g = { nombre: c.grupo, campos: [] });
       g.campos.push(c);
@@ -356,25 +375,26 @@
         <legend>${esc(g.nombre)}</legend>
         <div class="group-grid">
           ${g.campos.map((c) => {
-            const val = valorInput(c, reg[c.id]);
+            const val = corregir ? valorInput(c, reg[c.id]) : "";
             if (c.tipo === "texto") {
-              return `<label class="field"><span>${esc(c.etiqueta)}</span><input type="text" data-campo="${esc(c.id)}" data-tipo="texto" data-original="${esc(val)}" value="${esc(val)}"></label>`;
+              return `<label class="field"><span>${esc(c.etiqueta)}</span><input type="text" data-campo="${esc(c.id)}" data-tipo="texto" data-original="${esc(val)}" value="${esc(val)}">${guardado(c)}</label>`;
             }
             if (c.tipo === "partes") {
-              const lista = Array.isArray(reg[c.id]) ? reg[c.id] : [];
-              const n = Math.max(c.partes || 2, lista.length);
+              const previos = Array.isArray(reg[c.id]) ? reg[c.id] : [];
+              const lista = corregir ? previos : [];
+              const n = Math.max(c.partes || 2, previos.length);
               let casillas = "";
               for (let i = 0; i < n; i++) {
                 const v = lista[i] === undefined ? "" : String(lista[i]);
                 casillas += `<label class="field"><span>Valor ${i + 1}</span><input type="number" step="any" inputmode="decimal" data-campo="${esc(c.id)}" data-tipo="partes" data-parte="${i}" data-original="${esc(v)}" value="${esc(v)}"></label>`;
               }
               return `<div class="field field-partes"><span>${esc(c.etiqueta)}</span><div class="partes">${casillas}</div>
-                <small data-total-de="${esc(c.id)}">${textoTotalPartes(id, c.id, lista)}</small></div>`;
+                <small data-total-de="${esc(c.id)}">${textoTotalPartes(id, c.id, lista)}</small>${guardado(c)}</div>`;
             }
             if (c.tipo === "suma") {
-              return `<label class="field"><span>${esc(c.etiqueta)}</span><input type="text" inputmode="decimal" data-campo="${esc(c.id)}" data-tipo="suma" data-original="${esc(val)}" value="${esc(val)}" placeholder="Ej.: 33937 + 42068"><small data-total-de="${esc(c.id)}">Total: ${fmt(reg[c.id])}</small></label>`;
+              return `<label class="field"><span>${esc(c.etiqueta)}</span><input type="text" inputmode="decimal" data-campo="${esc(c.id)}" data-tipo="suma" data-original="${esc(val)}" value="${esc(val)}" placeholder="Ej.: 33937 + 42068"><small data-total-de="${esc(c.id)}">Total: ${corregir ? fmt(reg[c.id]) : "—"}</small>${guardado(c)}</label>`;
             }
-            return `<label class="field"><span>${esc(c.etiqueta)}</span><input type="number" step="any" inputmode="decimal" data-campo="${esc(c.id)}" data-tipo="numero" data-original="${esc(val)}" value="${esc(val)}"></label>`;
+            return `<label class="field"><span>${esc(c.etiqueta)}</span><input type="number" step="any" inputmode="decimal" data-campo="${esc(c.id)}" data-tipo="numero" data-original="${esc(val)}" value="${esc(val)}">${guardado(c)}</label>`;
           }).join("")}
         </div>
       </fieldset>`).join("");
@@ -387,10 +407,10 @@
         </div>`;
       return;
     }
-    const calc = sec.calculados.length ? `
+    const calc = calculados.length ? `
       <div class="calc-box">
         <h3>Calculado por la hoja (después de guardar)</h3>
-        <div class="kv-grid">${sec.calculados.map((c) => kv(c.etiqueta, reg[c.id], c.formato)).join("")}</div>
+        <div class="kv-grid">${calculados.map((c) => kv(c.etiqueta, reg[c.id], c.formato)).join("")}</div>
       </div>` : "";
     $("regContent").innerHTML = `
       ${dondeSeGuarda(`hoja <strong>${esc(sec.hoja || sec.titulo)}</strong> · fila <strong>${reg._fila || "—"}</strong> (${esc(fechaLarga(state.fecha))})`)}
@@ -398,7 +418,11 @@
         ${html}
         <div class="form-actions">
           <button class="button button-primary" type="submit">Guardar ${esc(sec.titulo.toLowerCase())}</button>
-          <span class="muted-small">Se guardan solo los campos que cambió (en amarillo). Deje vacío para borrar.</span>
+          <button id="cancelarSeccion" class="button button-outline" type="button">Cancelar</button>
+          ${hayGuardado && !corregir ? '<button id="corregirSeccion" class="button button-light" type="button">Corregir lo guardado</button>' : ""}
+          <span class="muted-small">${corregir
+            ? "Se guardan solo los campos que cambió (en amarillo). Deje vacío para borrar."
+            : "Se guardan solo los campos que llene" + (hayGuardado ? " y reemplazan lo guardado; los vacíos no se tocan." : ".")}</span>
         </div>
       </form>${calc}`;
   }
@@ -501,6 +525,7 @@
         if (state.activo && d.meses) { state.activo.meses = d.meses; pintarMeses(); }
       }
       aviso(ok);
+      render();
       return true;
     } catch (err) {
       aviso(err.message, true);
@@ -508,7 +533,6 @@
     } finally {
       state.ocupado = false;
       if (boton) { boton.disabled = false; boton.textContent = texto; }
-      render();
     }
   }
 
@@ -623,7 +647,8 @@
       <div class="totals-bar"><span><strong>${fechaLarga(state.fecha)}</strong></span><span>Ecopaís: <strong>${nf.format(tot.ECOPAIS)}</strong> gal</span><span>Diésel: <strong>${nf.format(tot.DIESEL)}</strong> gal</span><span>${conDatos.length} ${conDatos.length === 1 ? nombreTipo : (tipo === "gasolineras" ? "gasolineras" : "clientes industriales")}</span></div>
       <div class="form-actions">
         <button id="guardarDespachos" class="button button-primary" type="button" ${n ? "" : "disabled"}>Guardar despachos${n ? " (" + n + " cambio" + (n === 1 ? "" : "s") + ")" : ""}</button>
-        ${n ? '<button id="descartarDespachos" class="button button-outline" type="button">Descartar cambios</button>' : '<span class="muted-small">Cada viaje se guarda en la celda del día como =viaje1+viaje2…</span>'}
+        <button id="cancelarDespachos" class="button button-outline" type="button">Cancelar</button>
+        ${n ? "" : '<span class="muted-small">Cada viaje se guarda en la celda del día como =viaje1+viaje2…</span>'}
       </div>
       <div class="dispatch-list">
         ${conDatos.length ? conDatos.map((d) => tarjetaDespacho(tipo, d)).join("") : `<div class="empty-state">Todavía no hay despachos registrados el ${esc(fechaLarga(state.fecha))}.</div>`}
@@ -684,6 +709,15 @@
     const ok = await enviar({ accion: "guardarDespachos", clave, fecha: state.fecha, tipo, cambios }, boton, "Despachos guardados.");
     if (!ok) { state.pend[tipo] = pend; render(); }
     else volverAlInicio();
+  }
+
+  /** Cancelar: borra lo escrito en la pestaña sin guardar nada. */
+  function cancelarIngreso() {
+    if (state.ocupado) return;
+    if (state.pend[state.tab]) state.pend[state.tab] = {};
+    state.corregir = "";
+    renderRegistro();
+    aviso("Ingreso cancelado: no se guardó nada.");
   }
 
   async function cerrarMes() {
@@ -831,8 +865,8 @@
   function eventos() {
     document.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => irA(b.dataset.view)));
     document.querySelectorAll(".back-home").forEach((b) => b.addEventListener("click", () => {
-      if (pendientes() && !window.confirm("Tiene despachos sin guardar. ¿Salir de todas formas?")) return;
-      irA("home");
+      if (pendientes() && !window.confirm("Tiene despachos sin guardar. ¿Salir y descartarlos?")) return;
+      volverAlInicio();
     }));
     $("refreshButton").addEventListener("click", sincronizar);
     $("monthSelect").addEventListener("change", (e) => cambiarMes(e.target.value));
@@ -889,7 +923,8 @@
       const q = e.target.closest("[data-quitar]");
       if (q) { quitarViaje(state.tab, q.dataset.quitar); return; }
       if (e.target.id === "guardarDespachos") guardarDespachos(state.tab, e.target);
-      if (e.target.id === "descartarDespachos") { state.pend[state.tab] = {}; renderRegistro(); }
+      if (e.target.id === "cancelarSeccion" || e.target.id === "cancelarDespachos") cancelarIngreso();
+      if (e.target.id === "corregirSeccion") { state.corregir = state.tab + "|" + state.fecha; renderRegistro(); }
     });
     $("closeMonthButton").addEventListener("click", cerrarMes);
 
