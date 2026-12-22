@@ -1,6 +1,6 @@
 // Service Worker de la app de Autotanques (carpeta autotanques).
 // Solo administra sus propias cachés (prefijo autotanques-) para no borrar las del portal principal.
-const CACHE_NAME = "autotanques-v3";
+const CACHE_NAME = "autotanques-v4";
 const APP_FILES = [
   "./",
   "./index.html",
