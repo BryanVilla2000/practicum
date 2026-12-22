@@ -1,7 +1,7 @@
 /*
  * DOCUMENTO ESCANEADO
  * Lee un PDF o una foto dentro del navegador (el archivo no se envía a ningún lado),
- * marca los números que encuentra y los pasa a la casilla elegida del registro.
+ * reconoce si es MOVIMIENTOS LA TOMA o DESPACHO DIARIO y muestra los valores para revisarlos.
  * Las librerías (pdf.js y tesseract.js) están en vendor/ y se cargan al primer uso.
  */
 (() => {
@@ -10,12 +10,11 @@
   const $ = (id) => document.getElementById(id);
   const base = new URL("./vendor/", document.currentScript.src).href;
   const LADO_MAX = 2600; // píxeles del lado mayor al leer la página
-  const NUMERO = /-?\d(?:[\d.,]*\d)?/g;
 
   let doc = null;       // { paginas, dibujar(n, giro) }
   let pagina = 1, giro = 0, zoom = 1, turno = 0;
-  let destino = null;   // casilla donde se pondrá el número
   let lector = null, pdfjs = null;
+  let alQuitar = () => {}; // libera la espera de la fecha si se quita el documento
   let informe = null;   // informe de EP Petroecuador que se está leyendo o revisando
 
   /* ---------------- librerías ---------------- */
@@ -43,8 +42,7 @@
     const w = await window.Tesseract.createWorker("spa", 1, {
       workerPath: base + "tesseract/worker.min.js",
       corePath: base + "tesseract",
-      langPath: base + "tesseract",
-      logger: (m) => { if (m.status === "recognizing text" && !informe) estado("Leyendo números… " + Math.round(m.progress * 100) + " %"); }
+      langPath: base + "tesseract"
     });
     return w;
   }
@@ -52,36 +50,6 @@
   function obtenerLector() {
     if (!lector) lector = crearLector().catch((e) => { lector = null; throw e; });
     return lector;
-  }
-
-  /* ---------------- números ---------------- */
-
-  /** "223.245,50" → 223245.5 · "84.027" → 84027 · "35.6" → 35.6 · "0.988" → 0.988 */
-  function aNumero(texto) {
-    let t = texto.replace(/[.,]+$/, "");
-    const p = t.lastIndexOf("."), c = t.lastIndexOf(",");
-    if (p >= 0 && c >= 0) {
-      const dec = p > c ? "." : ",";
-      t = t.split(dec === "." ? "," : ".").join("").replace(dec, ".");
-    } else if (p >= 0 || c >= 0) {
-      const s = p >= 0 ? "." : ",";
-      const miles = new RegExp("^-?[1-9]\\d{0,2}(\\" + s + "\\d{3})+$").test(t);
-      t = miles ? t.split(s).join("") : t.replace(s, ".");
-    }
-    const n = Number(t);
-    return isFinite(n) ? n : null;
-  }
-
-  /** Separa los números de un texto y calcula la caja de cada uno (en % de la página). */
-  function numerosEn(texto, caja, dudoso) {
-    const out = [];
-    for (const m of texto.matchAll(NUMERO)) {
-      const n = aNumero(m[0]);
-      if (n === null) continue;
-      const w = caja.w / texto.length;
-      out.push({ n, x: caja.x + w * m.index, y: caja.y, w: w * m[0].length, h: caja.h, dudoso });
-    }
-    return out;
   }
 
   /* ---------------- documento ---------------- */
@@ -102,28 +70,14 @@
     return {
       paginas: pdf.numPages,
       cerrar: () => pdf.loadingTask.destroy(),
-      async dibujar(n, g) {
+      async dibujar(n, g, lado) {
         const pag = await pdf.getPage(n);
         const rot = (pag.rotate + g) % 360;
         const v1 = pag.getViewport({ scale: 1, rotation: rot });
-        const v = pag.getViewport({ scale: LADO_MAX / Math.max(v1.width, v1.height), rotation: rot });
+        const v = pag.getViewport({ scale: (lado || LADO_MAX) / Math.max(v1.width, v1.height), rotation: rot });
         const canvas = lienzo(v.width, v.height);
         await pag.render({ canvas, canvasContext: canvas.getContext("2d"), viewport: v }).promise;
-        // Si el PDF trae texto propio se usa ese: es exacto.
-        const cajas = [];
-        for (const it of (await pag.getTextContent()).items) {
-          if (!it.str || !/\d/.test(it.str)) continue;
-          const [a, b, , , e, f] = it.transform;
-          const largo = Math.hypot(a, b) || 1, alto = it.height || largo;
-          const ux = a / largo, uy = b / largo;
-          const p = v.convertToViewportPoint(e, f);
-          const q = v.convertToViewportPoint(e + ux * it.width - uy * alto, f + uy * it.width + ux * alto);
-          cajas.push(...numerosEn(it.str, {
-            x: Math.min(p[0], q[0]) / v.width * 100, y: Math.min(p[1], q[1]) / v.height * 100,
-            w: Math.abs(q[0] - p[0]) / v.width * 100, h: Math.abs(q[1] - p[1]) / v.height * 100
-          }, false));
-        }
-        return { canvas, cajas };
+        return { canvas };
       }
     };
   }
@@ -143,7 +97,7 @@
         ctx.translate(canvas.width / 2, canvas.height / 2);
         ctx.rotate(g * Math.PI / 180);
         ctx.drawImage(img, -w / 2, -h / 2, w, h);
-        return { canvas, cajas: [] };
+        return { canvas };
       }
     };
   }
@@ -174,7 +128,7 @@
   }
 
   /** Copia en blanco y negro sin las líneas de las tablas, que confunden al lector. */
-  function limpiar(canvas) {
+  function limpiar(canvas, borde) {
     const w = canvas.width, h = canvas.height;
     const px = canvas.getContext("2d").getImageData(0, 0, w, h).data;
     const gris = new Uint8Array(w * h);
@@ -212,6 +166,12 @@
     };
     tramos(h, w, (y, x) => y * w + x);
     tramos(w, h, (x, y) => y * w + x);
+    if (borde) { // tablas: también el filo de la línea, que se pega a los números
+      const filo = borrar.slice();
+      for (let y = borde; y < h - borde; y++) for (let x = borde; x < w - borde; x++) {
+        if (filo[y * w + x]) for (let d = -borde; d <= borde; d++) borrar[(y + d) * w + x] = borrar[y * w + x + d] = 1;
+      }
+    }
     const out = lienzo(w, h), ctx = out.getContext("2d"), img = ctx.createImageData(w, h);
     for (let i = 0; i < tinta.length; i++) {
       img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = tinta[i] && !borrar[i] ? 0 : 255;
@@ -222,28 +182,33 @@
   }
 
   /** Lee la imagen y devuelve sus líneas; cada palabra con su caja en % de la página. */
-  async function leerLineas(canvas, modo) {
+  async function leerLineas(canvas, modo, limpia) {
+    return reconocer(limpia || limpiar(canvas), modo, "", 0, 1);
+  }
+
+  /** Lista de ventas: se lee entera y otra vez solo las columnas de números. */
+  async function leerTabla(canvas) {
+    const limpia = limpiar(canvas, 3), a = 0.03, b = 0.45;
+    const lineas = await leerLineas(canvas, "6", limpia);
+    const tira = lienzo(limpia.width * (b - a), limpia.height);
+    tira.getContext("2d").drawImage(limpia, -limpia.width * a, 0);
+    return { lineas, tira: await reconocer(tira, "6", "0123456789.", a, b - a) };
+  }
+
+  async function reconocer(canvas, modo, permitidos, desde, parte) {
     const w = await obtenerLector();
-    await w.setParameters({ tessedit_pageseg_mode: modo });
-    const r = await w.recognize(limpiar(canvas), {}, { text: false, blocks: true });
+    await w.setParameters({ tessedit_pageseg_mode: modo, tessedit_char_whitelist: permitidos });
+    const r = await w.recognize(canvas, {}, { text: false, blocks: true });
     const lineas = [];
     (r.data.blocks || []).forEach((b) => b.paragraphs.forEach((p) => p.lines.forEach((l) => lineas.push({
       texto: l.text.trim(),
       palabras: l.words.map((x) => ({
         t: x.text, conf: x.confidence,
-        x: x.bbox.x0 / canvas.width * 100, y: x.bbox.y0 / canvas.height * 100,
-        w: (x.bbox.x1 - x.bbox.x0) / canvas.width * 100, h: (x.bbox.y1 - x.bbox.y0) / canvas.height * 100
+        x: (desde + x.bbox.x0 / canvas.width * parte) * 100, y: x.bbox.y0 / canvas.height * 100,
+        w: (x.bbox.x1 - x.bbox.x0) / canvas.width * parte * 100, h: (x.bbox.y1 - x.bbox.y0) / canvas.height * 100
       }))
     }))));
     return lineas;
-  }
-
-  function cajasDe(lineas) {
-    const cajas = [];
-    lineas.forEach((l) => l.palabras.forEach((x) => {
-      if (/\d/.test(x.t)) cajas.push(...numerosEn(x.t, x, x.conf < 80 || /[^\d.,\-+%°()$:/]/.test(x.t)));
-    }));
-    return cajas;
   }
 
   /** ¿El texto va de lado? Compara cuánto varía la tinta entre filas y entre columnas. */
@@ -282,35 +247,16 @@
       return;
     }
     const mio = ++turno;
-    const hoja = $("escHoja");
     $("escPagina").textContent = "Página " + pagina + " de " + doc.paginas;
     $("escAnterior").disabled = pagina <= 1;
     $("escSiguiente").disabled = pagina >= doc.paginas;
-    hoja.innerHTML = "";
-    estado("Abriendo la página…");
     try {
-      const { canvas, cajas } = await doc.dibujar(pagina, giro);
+      const { canvas } = await doc.dibujar(pagina, giro);
       if (mio !== turno) return;
-      hoja.appendChild(canvas);
-      const propio = cajas.length > 0;
-      if (!propio) estado("Preparando el lector… la primera vez tarda un poco.");
-      const lista = propio ? cajas : cajasDe(await leerLineas(canvas, "3"));
-      if (mio !== turno) return;
-      lista.forEach((c) => {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "esc-num" + (c.dudoso ? " dudoso" : "");
-        b.dataset.n = c.n;
-        b.title = "Leído: " + c.n + (c.dudoso ? " (dudoso, revise)" : "");
-        b.setAttribute("aria-label", b.title);
-        Object.assign(b.style, { left: c.x + "%", top: c.y + "%", width: c.w + "%", height: c.h + "%" });
-        hoja.appendChild(b);
-      });
-      estado(lista.length
-        ? lista.length + " números encontrados. Toque una casilla abajo y luego el número en el documento."
-        : "No se encontraron números. Puede girar la página o escribir los datos mirando el documento.");
+      $("escHoja").innerHTML = "";
+      $("escHoja").appendChild(canvas);
     } catch (e) {
-      if (mio === turno) estado("No se pudo leer: " + e.message, true);
+      if (mio === turno) estado("No se pudo abrir la página: " + e.message, true);
     }
   }
 
@@ -331,6 +277,7 @@
       doc = nuevo;
       if (await leerInforme(mio) || mio !== turno) return;
       await mostrarPagina();
+      estado("No se reconoció el documento. Suba el PDF escaneado completo de MOVIMIENTOS LA TOMA o de DESPACHO DIARIO.", true);
     } catch (e) {
       if (mio === turno) estado("No se pudo abrir: " + (e.name === "PasswordException" ? "el PDF tiene contraseña." : e.message), true);
     }
@@ -338,6 +285,8 @@
 
   function quitar() {
     turno++;
+    alQuitar();
+    alQuitar = () => {};
     if (doc) doc.cerrar();
     doc = null;
     cerrarInforme();
@@ -347,7 +296,6 @@
     $("escHoja").innerHTML = "";
     delete $("escHoja").dataset.lista;
     $("escPanel").classList.add("hidden");
-    marcarDestino(null);
   }
 
   /* ---------------- informe de EP Petroecuador ---------------- */
@@ -360,7 +308,6 @@
     informe = null;
     $("escInforme").innerHTML = "";
     $("escPanel").classList.remove("informe");
-    ["regTabs", "regContent"].forEach((id) => $(id).classList.remove("hidden"));
   }
 
   /** Si el documento es el informe diario, lo lee completo y muestra la revisión. */
@@ -370,33 +317,31 @@
     try {
       informe = { leyendo: true };
       estado("Preparando el lector… la primera vez tarda un poco.");
-      let { canvas, cajas } = await doc.dibujar(1, 0);
-      cancelable();
-      if (cajas.length) { informe = null; return false; }
-      $("escHoja").innerHTML = "";
-      $("escHoja").appendChild(canvas);
-      // El informe viene apaisado dentro de una hoja vertical: se prueba primero así.
-      const deLado = textoDeLado(canvas), giros = canvas.height > canvas.width ? [270, 0, 90] : [0, 180];
-      let bueno = -1;
-      for (const g of giros) {
-        canvas = (await doc.dibujar(1, g)).canvas;
-        const t = textoDe(await leerLineas(encabezado(canvas), "6"));
-        cancelable();
-        if (INF.tipoHoja(t)) { bueno = g; break; }
-      }
-      if (bueno < 0) { informe = null; giro = deLado ? 270 : 0; return false; }
-      giro = bueno;
-      const hojas = [];
+      const hojas = [], giros = {};
+      let ultimo = 270, deLado = false;
       for (let n = 1; n <= doc.paginas; n++) {
-        estado("Leyendo el informe… página " + n + " de " + doc.paginas);
-        canvas = (await doc.dibujar(n, giro)).canvas;
+        estado("Leyendo el documento… página " + n + " de " + doc.paginas);
+        let { canvas } = await doc.dibujar(n, 0);
         cancelable();
-        $("escHoja").innerHTML = "";
-        $("escHoja").appendChild(canvas);
-        $("escPagina").textContent = "Página " + n + " de " + doc.paginas;
-        const cab = textoDe(await leerLineas(encabezado(canvas), "6"));
-        cancelable();
-        const tipo = INF.tipoHoja(cab);
+        const lado = textoDeLado(canvas);
+        if (n === 1) deLado = lado;
+        // Cada hoja puede venir derecha o de lado: se prueba hasta reconocer el encabezado.
+        const orden = lado ? [ultimo, (ultimo + 180) % 360] : [0, ultimo, (ultimo + 180) % 360];
+        let tipo = "", cab = "";
+        for (const g of orden) {
+          if (g) canvas = (await doc.dibujar(n, g)).canvas;
+          cancelable();
+          $("escHoja").innerHTML = "";
+          $("escHoja").appendChild(canvas);
+          $("escPagina").textContent = "Página " + n + " de " + doc.paginas;
+          cab = textoDe(await leerLineas(encabezado(canvas), "6"));
+          cancelable();
+          tipo = INF.tipoHoja(cab);
+          giros[n] = g;
+          if (tipo) { if (g) ultimo = g; break; }
+        }
+        if (!tipo) giros[n] = lado ? ultimo : 0;
+        if (n === 2 && !hojas.length && !tipo) { informe = null; giro = deLado ? ultimo : 0; return false; }
         if (!tipo || tipo === "otra") continue;
         // De las existencias de diésel y premezcla solo sirve la del día siguiente.
         const f = (cab.match(/PROCESO\D{0,6}(20\d{6})/i) || [])[1];
@@ -404,14 +349,29 @@
           const previas = hojas.filter((h) => h.tipo !== "existencias").map((h) => textoDe(h.lineas)).join("\n").match(/20\d{6}/g) || [];
           if (f && previas.includes(f)) continue;
         }
-        const lineas = await leerLineas(canvas, "6");
+        const hoja = { pag: n, tipo };
+        if (tipo === "ventas") Object.assign(hoja, await leerTabla((await doc.dibujar(n, giros[n], 3507)).canvas));
+        else hoja.lineas = await leerLineas(canvas, "6");
         cancelable();
-        hojas.push({ pag: n, tipo, lineas });
+        hojas.push(hoja);
       }
-      const r = INF.interpretar(hojas, FISC.fondos());
-      if (!r || !r.valores.length) { informe = null; return false; }
-      await FISC.preparar(r.fecha);
+      giro = 0;
+      let r = INF.interpretar(hojas, FISC.fondos());
+      if (!r || !r.valores.length) r = null;
+      const previo = INF.interpretarDespachos(hojas, [], {});
+      const fecha = (r && r.fecha) || (previo && previo.grupos.length ? previo.fecha || await pedirFecha(mio) : "");
+      if (!fecha) { if (!vigente()) return true; informe = null; return false; }
+      await FISC.preparar(fecha);
       cancelable();
+      const destinos = FISC.destinos(fecha), d = INF.interpretarDespachos(hojas, destinos, FISC.aprendidos());
+      if (d && d.grupos.length) {
+        r = r || { fecha, valores: [], avisos: [], faltan: [] };
+        r.despachos = d;
+        r.destinos = destinos;
+      }
+      if (!r) { informe = null; return false; }
+      if (!r.despachos || !r.valores.length) FISC.documento(r.despachos ? "despachos" : "movimientos");
+      r.giros = giros;
       informe = r;
       pintarInforme();
       return true;
@@ -422,6 +382,21 @@
     }
   }
 
+  /** Si la fecha del documento no se pudo leer, se pide antes de seguir. */
+  function pedirFecha(mio) {
+    estado("No se pudo leer la fecha del documento.", true);
+    $("escInforme").innerHTML = '<form id="escFecha" class="form-row"><label class="field"><span>Fecha del documento</span><input type="date" required></label><button class="button button-primary" type="submit">Continuar</button></form>';
+    return new Promise((ok) => {
+      alQuitar = () => ok("");
+      $("escFecha").addEventListener("submit", (e) => {
+        e.preventDefault();
+        const f = mio === turno ? e.target.querySelector("input").value : "";
+        $("escInforme").innerHTML = "";
+        ok(f);
+      });
+    });
+  }
+
   // Lo que el informe no trae impreso: se deja la casilla para escribirlo.
   const A_MANO = (r) => [
     { fecha: r.manana, seccion: "existencias", campo: "H" }, { fecha: r.manana, seccion: "existencias", campo: "J" },
@@ -430,7 +405,8 @@
 
   function pintarInforme() {
     const r = informe;
-    const items = r.valores.concat(r.faltan.map((x) => Object.assign({ mano: true, falta: true, valor: "" }, x)), A_MANO(r).map((x) => Object.assign({ mano: true, valor: "" }, x)));
+    const diario = r.valores.length > 0;
+    const items = !diario ? [] : r.valores.concat(r.faltan.map((x) => Object.assign({ mano: true, falta: true, valor: "" }, x)), A_MANO(r).map((x) => Object.assign({ mano: true, valor: "" }, x)));
     r.items = items;
     const bloque = (titulo, fecha) => {
       const sin = !FISC.registro(fecha, "existencias");
@@ -450,30 +426,118 @@
           <input type="number" step="any" inputmode="decimal" data-item="${i}" class="${it.falta ? "inf-duda" : it.mano ? "" : it.ok ? "inf-ok" : "inf-duda"}" value="${escH(it.valor)}" ${sin ? "disabled" : ""}>
           <small>${nota}${it.prev !== "" && it.prev !== it.valor ? " · Guardado: <strong>" + escH(it.prev) + "</strong>" : ""}</small></label>`;
       });
-      return `<h3>${titulo} · ${fechaCorta(fecha)}</h3>${sin ? '<div class="notice">Ese día todavía no está disponible en el Google Sheet: no se guardará.</div>' : ""}
+      return `<h3>${titulo} · ${fechaCorta(fecha)}</h3>${sin ? '<div class="notice">Ese día no está abierto para registrar en el Google Sheet: no se guardará.</div>' : ""}
         ${grupos.map((g) => `<fieldset class="group"><legend>${escH(g.n)}</legend><div class="group-grid">${g.h}</div></fieldset>`).join("")}`;
     };
     const dudas = r.valores.filter((v) => !v.ok).length;
     $("escInforme").innerHTML = `
       ${r.avisos.map((a) => `<div class="notice">⚠️ ${escH(a)}</div>`).join("")}
-      ${bloque("Movimientos", r.fecha)}
-      ${bloque("Stock inicial", r.manana)}
+      ${diario ? bloque("Movimientos", r.fecha) + bloque("Stock inicial", r.manana) : ""}
+      ${r.despachos ? htmlDespachos(r) : ""}
       <div class="form-actions">
-        <button id="infGuardar" class="button button-primary" type="button">Guardar todo</button>
+        <button id="infGuardar" class="button button-primary" type="button" ${[r.fecha, r.manana].some((f) => f && FISC.registro(f, "existencias")) ? "" : "disabled"}>Guardar todo</button>
         <button id="infCancelar" class="button button-outline" type="button">Cancelar</button>
       </div>`;
     $("escPanel").classList.add("informe");
-    ["regTabs", "regContent"].forEach((id) => $(id).classList.add("hidden"));
+    if (r.despachos) sumarDespachos();
+    if (!diario) {
+      const gs = r.despachos.grupos, viajes = gs.reduce((s, g) => s + g.viajes.ECOPAIS.length + g.viajes.DIESEL.length, 0);
+      const rev = gs.filter((g) => !g.seguro || !g.ok.ECOPAIS || !g.ok.DIESEL);
+      estado("Despachos del " + fechaCorta(r.fecha) + ": " + viajes + " viajes de " + gs.length + " clientes, " + (rev.length ? rev.length + " por revisar." : "todos comprobados.") + " Toque una casilla para verla en el documento.");
+      const g = rev[0] || gs[0];
+      verEnDocumento(g.ver.ECOPAIS || g.ver.DIESEL);
+      return;
+    }
     estado("Informe del " + fechaCorta(r.fecha) + ": " + r.valores.length + " valores leídos, " + (dudas ? dudas + " por revisar." : "todos comprobados.") + " Toque una casilla para verla en el documento.");
     const primero = r.valores.find((v) => !v.ok) || r.valores[0];
     verEnDocumento(primero);
+  }
+
+  const PRODS = [["ECOPAIS", "Ecopaís"], ["DIESEL", "Diésel"]];
+  const miles = new Intl.NumberFormat("es-EC", { maximumFractionDigits: 2 });
+
+  function htmlDespachos(r) {
+    const d = r.despachos, abierto = !!FISC.registro(r.fecha, "existencias");
+    const opciones = (g) => {
+      const grupo = (titulo, lista) => `<optgroup label="${titulo}">${lista.map((x) => `<option value="${escH(x.clave)}"${g.destino && g.destino.clave === x.clave ? " selected" : ""}>${escH(x.etiqueta)}</option>`).join("")}</optgroup>`;
+      return `<option value="">— Elija el cliente —</option>` + (g.transferencia ? "" : grupo("Gasolineras", r.destinos.filter((x) => x.tipo === "gasolineras" && !x.transferencia))) +
+        grupo("Transferencias", r.destinos.filter((x) => x.transferencia)) + (g.transferencia ? "" : grupo("Industriales", r.destinos.filter((x) => x.tipo === "industriales")));
+    };
+    const tarjeta = (g) => {
+      const i = d.grupos.indexOf(g);
+      const casilla = ([p, nombre]) => {
+        const v = g.viajes[p], prev = g.destino ? (g.destino.dia[p] || []).filter((x) => x !== 0) : [];
+        return `<label class="field"><span>${nombre}</span>
+          <input type="text" inputmode="decimal" data-desp="${i}" data-prod="${p}" class="${!v.length ? "" : g.ok[p] ? "inf-ok" : "inf-duda"}" value="${v.join(" + ")}" ${abierto ? "" : "readonly"}>
+          <small>${prev.length ? "Guardado: <strong>" + prev.join(" + ") + "</strong>" : v.length && !g.ok[p] ? "⚠ Revise" : ""}</small></label>`;
+      };
+      return `<div class="inf-desp${g.seguro ? "" : " dudoso"}">
+        <label class="field"><span>${escH(g.nombre.replace(/[^\p{L}\d)]+$/u, ""))}</span>
+          <select data-cliente="${i}" class="${g.seguro ? "" : "inf-duda"}">${opciones(g)}</select>
+          <small>${g.seguro ? "" : "⚠ Revise que sea este cliente"}</small></label>
+        ${PRODS.map(casilla).join("")}</div>`;
+    };
+    const tipoDe = (g) => g.transferencia ? "Transferencias" : g.destino && g.destino.tipo === "industriales" ? "Clientes industriales" : "Gasolineras";
+    return `${d.avisos.map((a) => `<div class="notice">⚠️ ${escH(a)}</div>`).join("")}
+      <h3>Despachos · ${fechaCorta(r.fecha)}</h3>
+      ${abierto ? "" : '<div class="notice">Ese día no está abierto para registrar en el Google Sheet: puede revisarlo, pero no guardarlo.</div>'}
+      <p id="infSumas" class="muted-small"></p>
+      ${["Gasolineras", "Transferencias", "Clientes industriales"].map((t) => {
+        const gs = d.grupos.filter((g) => tipoDe(g) === t).sort((a, b) => a.seguro - b.seguro);
+        return gs.length ? `<fieldset class="group"><legend>${t} (${gs.length})</legend>${gs.map(tarjeta).join("")}</fieldset>` : "";
+      }).join("")}`;
+  }
+
+  /** Suma lo que hay en pantalla y lo compara con los totales impresos. */
+  function sumarDespachos() {
+    const d = informe.despachos, partes = [];
+    PRODS.forEach(([p, nombre]) => {
+      let s = 0;
+      $("escInforme").querySelectorAll(`[data-prod="${p}"]`).forEach((i) => { s += (FISC.leerSuma(i.value) || []).reduce((a, x) => a + x, 0); });
+      const hay = (k) => d.filas.some((f) => !!f.transferencia === (k === "t"));
+      const total = ["v", "t"].filter(hay).reduce((a, k) => a + (d.sumas[k][p][0] || NaN), 0);
+      partes.push(`${nombre}: <strong>${miles.format(s)}</strong> gal` + (isNaN(total) ? "" : Math.abs(total - s) < 0.5 ? " ✓ igual al documento" : ` ⚠ el documento dice ${miles.format(total)}`));
+    });
+    $("infSumas").innerHTML = partes.join(" · ");
+  }
+
+  /** Arma los cambios por tipo, o devuelve un error para mostrar. */
+  function cambiosDespachos() {
+    const r = informe, porCelda = {}, res = { gasolineras: [], industriales: [], reemplaza: 0, dudas: 0, error: "" };
+    if (!FISC.registro(r.fecha, "existencias")) return res;
+    r.despachos.grupos.forEach((g, i) => {
+      const dest = r.destinos.find((x) => x.clave === $("escInforme").querySelector(`[data-cliente="${i}"]`).value);
+      let algo = false;
+      PRODS.forEach(([p, nombre]) => {
+        const inp = $("escInforme").querySelector(`[data-desp="${i}"][data-prod="${p}"]`);
+        if (!inp.value.trim()) return;
+        const v = FISC.leerSuma(inp.value);
+        if (!v || v.some((x) => !(x > 0))) { res.error = res.error || "Revise los galones de " + g.nombre + "."; return; }
+        if (!dest) { res.error = res.error || "Elija el cliente de " + g.nombre + "."; return; }
+        if (!dest.filas[p]) { res.error = res.error || dest.nombre + " no tiene fila de " + nombre + " en la hoja."; return; }
+        algo = true;
+        if (!g.ok[p] && inp.value === g.viajes[p].join(" + ")) res.dudas++;
+        const k = dest.clave + "|" + p;
+        porCelda[k] = porCelda[k] || { dest, p, viajes: [] };
+        porCelda[k].viajes.push(...v);
+      });
+      if (algo && dest && !g.seguro && !g.visto) res.dudas++;
+    });
+    const igual = (a, b) => a.slice().sort().join() === b.slice().sort().join();
+    Object.values(porCelda).forEach(({ dest, p, viajes }) => {
+      const prev = (dest.dia[p] || []).filter((x) => x !== 0);
+      if (igual(prev, viajes)) return;
+      if (prev.length) res.reemplaza++;
+      res[dest.tipo].push({ fila: dest.filas[p], producto: p, viajes, cliente: dest.nombre + "|" + dest.com });
+    });
+    return res;
   }
 
   async function verEnDocumento(it) {
     if (!it || !it.caja || !doc) return;
     const mio = ++turno, hoja = $("escHoja");
     if (pagina !== it.pag || hoja.dataset.lista !== String(it.pag)) {
-      const { canvas } = await doc.dibujar(it.pag, giro);
+      const { canvas } = await doc.dibujar(it.pag, (informe.giros[it.pag] + giro) % 360);
       if (mio !== turno) return;
       pagina = it.pag;
       hoja.innerHTML = "";
@@ -510,6 +574,13 @@
     });
     if (mal) { estado("Hay un número no válido.", true); return; }
     const lista = Object.values(envios).filter((e) => e.nuevo);
+    if (informe.despachos) {
+      const c = cambiosDespachos();
+      if (c.error) { estado(c.error, true); window.scrollTo({ top: $("escPanel").offsetTop, behavior: "smooth" }); return; }
+      dudas += c.dudas;
+      cambia += c.reemplaza;
+      ["gasolineras", "industriales"].forEach((t) => { if (c[t].length) lista.push({ fecha: informe.fecha, despachos: t, cambios: c[t] }); });
+    }
     if (!lista.length) { estado("No hay cambios para guardar: todo ya está registrado."); return; }
     const avisos = [];
     if (dudas) avisos.push(dudas + " valor(es) no se pudieron comprobar. ¿Ya los comparó con el documento?");
@@ -519,11 +590,16 @@
     boton.disabled = true;
     for (let i = 0; i < lista.length; i++) {
       estado("Guardando… " + (i + 1) + " de " + lista.length);
-      const ok = await FISC.guardar(lista[i]);
+      const e = lista[i];
+      const ok = e.despachos ? await FISC.guardarDespachos(e.fecha, e.despachos, e.cambios) : await FISC.guardar(e);
       if (informe !== mio) return;
       if (!ok) {
         boton.disabled = false;
         estado(i ? "Se guardó una parte. Pulse Guardar todo para reintentar lo que falta." : "No se guardó. Revise el mensaje e intente otra vez.", true);
+        if (mio.despachos) { // lo ya guardado se compara de nuevo con la hoja
+          const frescos = FISC.destinos(mio.fecha);
+          mio.destinos.forEach((x) => { const n = frescos.find((y) => y.clave === x.clave); if (n) x.dia = n.dia; });
+        }
         // Lo ya enviado queda como guardado para no repetirlo.
         mio.items.forEach((it) => {
           if (!lista.slice(0, i).some((e) => e.fecha === it.fecha && e.seccion === it.seccion)) return;
@@ -534,49 +610,39 @@
       }
     }
     quitar();
-    FISC.terminado("Informe del " + fechaCorta(mio.fecha) + " guardado en el Google Sheet.");
+    FISC.terminado("Documento del " + fechaCorta(mio.fecha) + " guardado en el Google Sheet.");
   }
 
-  $("escInforme").addEventListener("focusin", (e) => { if (informe && informe.items && e.target.dataset.item) verEnDocumento(informe.items[e.target.dataset.item]); });
+  $("escInforme").addEventListener("focusin", (e) => { if (informe && informe.items && e.target.dataset.item) verEnDocumento(informe.items[e.target.dataset.item]);
+    const g = informe && informe.despachos && informe.despachos.grupos[e.target.dataset.desp || e.target.dataset.cliente];
+    if (g) verEnDocumento(g.ver[e.target.dataset.prod] || g.ver.ECOPAIS || g.ver.DIESEL);
+  });
+  $("escInforme").addEventListener("input", (e) => { if (e.target.dataset.desp) sumarDespachos(); });
+  $("escInforme").addEventListener("change", (e) => {
+    const g = informe && informe.despachos && e.target.dataset.cliente && informe.despachos.grupos[e.target.dataset.cliente];
+    if (!g) return;
+    g.visto = true;
+    e.target.classList.remove("inf-duda");
+    e.target.parentElement.querySelector("small").textContent = "";
+    // Se recuerda la elección para el próximo documento.
+    if (e.target.value) FISC.aprender(g.id, e.target.value);
+  });
   $("escInforme").addEventListener("click", (e) => {
     if (e.target.id === "infGuardar") guardarInforme();
     if (e.target.id === "infCancelar") quitar();
   });
-
-  /* ---------------- casillas ---------------- */
-
-  const casillas = () => Array.from($("regContent").querySelectorAll('input[data-campo]:not([data-tipo="texto"]), input[data-gal]'));
-
-  function marcarDestino(inp) {
-    if (destino) destino.classList.remove("esc-destino");
-    destino = inp;
-    if (inp && doc) inp.classList.add("esc-destino");
-  }
-
-  function poner(n) {
-    const lista = casillas();
-    if (!destino || !lista.includes(destino)) marcarDestino(lista.find((i) => !i.value) || null);
-    if (!destino) { estado("Toque primero la casilla donde va el número."); return; }
-    const inp = destino;
-    inp.value = inp.dataset.tipo === "suma" && inp.value.trim() ? inp.value.trim() + " + " + n : String(n);
-    inp.dispatchEvent(new Event("input", { bubbles: true }));
-    const nombre = inp.closest("label").querySelector("span").textContent;
-    estado(nombre + " = " + inp.value + ". Compare con el documento antes de guardar.");
-    // En las hojas diarias pasa a la siguiente casilla vacía.
-    if (inp.dataset.campo && inp.dataset.tipo !== "suma") marcarDestino(lista.slice(lista.indexOf(inp) + 1).find((i) => !i.value) || inp);
-  }
 
   $("escArchivo").addEventListener("change", (e) => {
     const f = e.target.files[0];
     e.target.value = "";
     if (f) abrir(f);
   });
-  $("escHoja").addEventListener("click", (e) => { const b = e.target.closest(".esc-num"); if (b) poner(Number(b.dataset.n)); });
-  $("regContent").addEventListener("focusin", (e) => { if (casillas().includes(e.target)) marcarDestino(e.target); });
   $("escAnterior").addEventListener("click", () => { if (doc && pagina > 1 && !(informe && informe.leyendo)) { pagina--; mostrarPagina(); } });
   $("escSiguiente").addEventListener("click", () => { if (doc && pagina < doc.paginas && !(informe && informe.leyendo)) { pagina++; mostrarPagina(); } });
   $("escGirar").addEventListener("click", () => { if (doc && !(informe && informe.leyendo)) { giro = (giro + 90) % 360; mostrarPagina(); } });
   $("escMas").addEventListener("click", () => ajustarZoom(zoom + 0.5));
   $("escMenos").addEventListener("click", () => ajustarZoom(zoom - 0.5));
   $("escQuitar").addEventListener("click", quitar);
+
+  window.APP_ESC = { quitar, pendiente: () => !!(informe && informe.items) };
 })();

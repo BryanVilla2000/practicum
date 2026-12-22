@@ -6,18 +6,11 @@
   const $ = (id) => document.getElementById(id);
   const PREFIJO = "enviarInfo:fisc:";
 
-  const TABS = [
-    { id: "existencias", label: "Existencias" },
-    { id: "ingresos", label: "Ingresos y despachos" },
-    { id: "ecopais", label: "Mov. Ecopaís" },
-    { id: "gasolineras", label: "Gasolineras", despachos: true },
-    { id: "industriales", label: "Industriales", despachos: true }
-  ];
   const PRODUCTOS = [{ id: "ECOPAIS", label: "Ecopaís" }, { id: "DIESEL", label: "Diésel P." }];
-  // Control del stock inicial de Mov. Ecopaís: debe coincidir con Existencias + fondo de tanques.
-  const CONTROLES = {
-    "ecopais.C": { seccion: "existencias", col: "D", fondo: "premezcla", texto: "Existencias premezcla + fondo" },
-    "ecopais.G": { seccion: "existencias", col: "F", fondo: "etanol", texto: "Existencias etanol + fondo" }
+  // Los dos documentos con los que se registra el día.
+  const DOCS = {
+    movimientos: { titulo: "MOVIMIENTOS LA TOMA", texto: "Suba el informe diario de movimientos escaneado. Llena Existencias, Ingresos y despachos y Mov. Ecopaís." },
+    despachos: { titulo: "DESPACHO DIARIO", texto: "Suba el documento de despachos escaneado. Llena Gasolineras (EXTRA se guarda como Ecopaís), Transferencias e Industriales." }
   };
 
   const state = {
@@ -26,10 +19,7 @@
     datos: null,       // datos del mes que se está consultando
     mesSel: "",
     vista: "home",
-    tab: "existencias",
-    fecha: "",
-    corregir: "",      // "pestaña|fecha" cuyos datos guardados se están corrigiendo
-    pend: { gasolineras: {}, industriales: {} },
+    doc: "movimientos",
     rangos: {},        // bloque de fechas elegido en cada consulta
     buscarTipo: "gasolineras",
     ocupado: false
@@ -226,14 +216,12 @@
 
   /** Tras guardar o salir: limpia lo escrito en pantalla y vuelve al menú principal. */
   function volverAlInicio() {
-    state.pend = { gasolineras: {}, industriales: {} };
-    state.corregir = "";
-    const cont = $("regContent");
-    if (cont) cont.innerHTML = "";
+    if (window.APP_ESC) window.APP_ESC.quitar();
     irA("home");
   }
 
   function irA(vista) {
+    if (DOCS[vista]) { state.doc = vista; vista = "registro"; }
     state.vista = vista;
     document.querySelectorAll(".view").forEach((v) => v.classList.add("hidden"));
     const id = vista === "gasolineras" || vista === "industriales" ? "buscarView" : vista + "View";
@@ -253,6 +241,7 @@
     if (!state.datos) return;
     pintarRango();
     if (state.vista === "registro") renderRegistro();
+    else if (state.vista === "nuevo") renderNuevo();
     else if (state.vista === "dia") renderDia();
     else if (state.vista === "gasolineras" || state.vista === "industriales") renderBuscarCabecera();
     else if (state.vista === "actas") renderActas();
@@ -260,17 +249,6 @@
   }
 
   /* ---------------- REGISTRO ---------------- */
-
-  function pendientes() {
-    return Object.keys(state.pend.gasolineras).length + Object.keys(state.pend.industriales).length;
-  }
-
-  // Datos del mes al que pertenece la fecha elegida en el registro.
-  function regDatos() {
-    const ant = state.activo.mesAnterior;
-    if (ant && state.fecha.slice(0, 7) === ant.clave && state.anterior && state.anterior.clave === ant.clave) return state.anterior;
-    return state.activo;
-  }
 
   async function cargarAnterior() {
     const ant = state.activo.mesAnterior;
@@ -291,156 +269,16 @@
   }
 
   function renderRegistro() {
-    const a = state.activo;
-    const ant = a.mesAnterior;
-    const dias = diasDelMes(a);
-    const inp = $("regDate");
-    inp.min = ant ? ant.clave + "-01" : dias[0];
-    inp.max = dias[dias.length - 1];
-    const enAnterior = !!(ant && state.fecha && state.fecha.slice(0, 7) === ant.clave && state.anterior && state.anterior.clave === ant.clave);
-    if (!enAnterior && (!state.fecha || !dias.includes(state.fecha))) state.fecha = limitarFecha(ayerYmd(), a);
-    inp.value = state.fecha;
-    const r = regDatos();
-    $("registroTitle").textContent = "Registro diario · " + r.titulo;
-
-    const bloqueo = $("registroLocked");
-    if (r !== a) {
-      bloqueo.innerHTML = `⚠️ Está registrando en <strong>${esc(r.titulo)}</strong>, un mes ya cerrado. Puede completarlo hasta el <strong>${esc(fechaLarga(ant.hasta))}</strong>; los datos se guardan en su copia del Histórico.`;
-      bloqueo.classList.remove("hidden");
-    } else if (ant) {
-      bloqueo.innerHTML = `Todavía puede completar <strong>${esc(ant.titulo)}</strong> hasta el <strong>${esc(fechaLarga(ant.hasta))}</strong>: elija una fecha de ese mes.`;
-      bloqueo.classList.remove("hidden");
-    } else {
-      bloqueo.classList.add("hidden");
-    }
-
-    $("regTabs").innerHTML = TABS.map((t) => {
-      const lleno = tabConDatos(t.id);
-      return `<button class="tab${t.id === state.tab ? " active" : ""}" type="button" data-tab="${t.id}">${esc(t.label)}${lleno ? '<span class="dot" title="Con datos este día"></span>' : ""}</button>`;
-    }).join("");
-
-    const tab = TABS.find((t) => t.id === state.tab);
-    if (tab.despachos) renderDespachos(tab.id);
-    else renderSeccion(tab.id);
-  }
-
-  function tabConDatos(id) {
-    const a = regDatos(), f = state.fecha;
-    if (id === "gasolineras") return a.gasolineras.some((e) => e.dias[f]);
-    if (id === "industriales") return a.industriales.some((e) => e.dias[f]);
-    const sec = a.esquema.find((s) => s.id === id);
-    const reg = a.registros[id] && a.registros[id][f];
-    if (!sec || !reg) return false;
-    return sec.campos.some((c) => tieneValor(reg[c.id]));
+    const doc = DOCS[state.doc], ant = state.activo && state.activo.mesAnterior;
+    $("registroTitle").textContent = doc.titulo;
+    $("registroText").textContent = doc.texto;
+    const nota = $("registroNota");
+    nota.classList.toggle("hidden", !ant);
+    if (ant) nota.innerHTML = `Todavía puede completar <strong>${esc(ant.titulo)}</strong> hasta el <strong>${esc(fechaLarga(ant.hasta))}</strong>: suba el documento de ese día.`;
   }
 
   function tieneValor(v) {
     return Array.isArray(v) ? v.length > 0 : v !== "" && v != null;
-  }
-
-  function valorInput(campo, v) {
-    if (campo.tipo === "suma") return Array.isArray(v) ? v.join(" + ") : "";
-    return v === "" || v == null ? "" : String(v);
-  }
-
-  function renderSeccion(id) {
-    const a = regDatos();
-    const sec = a.esquema.find((s) => s.id === id);
-    const campos = sec.campos;
-    const calculados = sec.calculados;
-    const reg = (a.registros[id] && a.registros[id][state.fecha]) || null;
-    if (!reg) {
-      $("regContent").innerHTML = `<div class="empty-state">No se encontró la fila del ${esc(state.fecha)} en la hoja ${esc(sec.titulo)}.</div>`;
-      return;
-    }
-    // Los campos salen vacíos; lo ya guardado se muestra debajo y solo se carga al pulsar "Corregir lo guardado".
-    const hayGuardado = campos.some((c) => tieneValor(reg[c.id]));
-    const corregir = hayGuardado && state.corregir === id + "|" + state.fecha;
-    const guardado = (c) => {
-      const v = reg[c.id];
-      if (corregir || !tieneValor(v)) return "";
-      return `<small>Guardado: <strong>${esc(Array.isArray(v) && v.length > 1 ? v.map((x) => nf.format(x)).join(" + ") + " = " + fmt(v) : fmt(v))}</strong></small>`;
-    };
-    const grupos = [];
-    campos.forEach((c) => {
-      let g = grupos.find((x) => x.nombre === c.grupo);
-      if (!g) grupos.push(g = { nombre: c.grupo, campos: [] });
-      g.campos.push(c);
-    });
-    const html = grupos.map((g) => `
-      <fieldset class="group">
-        <legend>${esc(g.nombre)}</legend>
-        <div class="group-grid">
-          ${g.campos.map((c) => {
-            const val = corregir ? valorInput(c, reg[c.id]) : "";
-            if (c.tipo === "texto") {
-              return `<label class="field"><span>${esc(c.etiqueta)}</span><input type="text" data-campo="${esc(c.id)}" data-tipo="texto" data-original="${esc(val)}" value="${esc(val)}">${guardado(c)}</label>`;
-            }
-            if (c.tipo === "partes") {
-              const previos = Array.isArray(reg[c.id]) ? reg[c.id] : [];
-              const lista = corregir ? previos : [];
-              const n = Math.max(c.partes || 2, previos.length);
-              let casillas = "";
-              for (let i = 0; i < n; i++) {
-                const v = lista[i] === undefined ? "" : String(lista[i]);
-                casillas += `<label class="field"><span>Valor ${i + 1}</span><input type="number" step="any" inputmode="decimal" data-campo="${esc(c.id)}" data-tipo="partes" data-parte="${i}" data-original="${esc(v)}" value="${esc(v)}"></label>`;
-              }
-              return `<div class="field field-partes"><span>${esc(c.etiqueta)}</span><div class="partes">${casillas}</div>
-                <small data-total-de="${esc(c.id)}">${textoTotalPartes(id, c.id, lista)}</small>${guardado(c)}</div>`;
-            }
-            if (c.tipo === "suma") {
-              return `<label class="field"><span>${esc(c.etiqueta)}</span><input type="text" inputmode="decimal" data-campo="${esc(c.id)}" data-tipo="suma" data-original="${esc(val)}" value="${esc(val)}" placeholder="Ej.: 33937 + 42068"><small data-total-de="${esc(c.id)}">Total: ${corregir ? fmt(reg[c.id]) : "—"}</small>${guardado(c)}</label>`;
-            }
-            return `<label class="field"><span>${esc(c.etiqueta)}</span><input type="number" step="any" inputmode="decimal" data-campo="${esc(c.id)}" data-tipo="numero" data-original="${esc(val)}" value="${esc(val)}">${guardado(c)}</label>`;
-          }).join("")}
-        </div>
-      </fieldset>`).join("");
-    const calc = calculados.length ? `
-      <div class="calc-box">
-        <h3>Calculado por la hoja (después de guardar)</h3>
-        <div class="kv-grid">${calculados.map((c) => kv(c.etiqueta, reg[c.id], c.formato)).join("")}</div>
-      </div>` : "";
-    $("regContent").innerHTML = `
-      <form id="seccionForm" data-seccion="${esc(id)}">
-        ${html}
-        <div class="form-actions">
-          <button class="button button-primary" type="submit">Guardar ${esc(sec.titulo.toLowerCase())}</button>
-          <button id="cancelarSeccion" class="button button-outline" type="button">Cancelar</button>
-          ${hayGuardado && !corregir ? '<button id="corregirSeccion" class="button button-light" type="button">Corregir lo guardado</button>' : ""}
-          <span class="muted-small">${corregir
-            ? "Se guardan solo los campos que cambió (en amarillo). Deje vacío para borrar."
-            : "Se guardan solo los campos que llene" + (hayGuardado ? " y reemplazan lo guardado; los vacíos no se tocan." : ".")}</span>
-        </div>
-      </form>${calc}`;
-  }
-
-  function textoTotalPartes(seccion, campo, lista) {
-    const total = suma(lista);
-    let t = "Total que se guarda: <strong>" + (lista.length ? nf.format(total) : "—") + "</strong>";
-    if (lista.length > 1) t += " (=" + lista.map((x) => nf.format(x)).join(" + ") + ")";
-    const ctl = CONTROLES[seccion + "." + campo];
-    const r = regDatos();
-    const base = ctl && r.registros[ctl.seccion] && r.registros[ctl.seccion][state.fecha] ? r.registros[ctl.seccion][state.fecha][ctl.col] : "";
-    if (ctl && typeof base === "number" && lista.length) {
-      const esperado = base + ((r.fondos && r.fondos[ctl.fondo]) || 0);
-      const dif = Math.round((total - esperado) * 100) / 100;
-      t += dif === 0
-        ? `<br><span class="ok-text">✔ Cuadra con ${esc(ctl.texto)} (${nf.format(esperado)})</span>`
-        : `<br><span class="bad-text">⚠ No cuadra con ${esc(ctl.texto)} (${nf.format(esperado)}): diferencia ${nf.format(dif)} gal</span>`;
-    }
-    return t;
-  }
-
-  function partesDe(form, campo) {
-    const nums = [];
-    let error = false;
-    form.querySelectorAll(`input[data-campo="${campo}"][data-tipo="partes"]`).forEach((inp) => {
-      const t = inp.value.trim();
-      if (!t) return;
-      const n = Number(t);
-      if (!isFinite(n)) error = true; else nums.push(n);
-    });
-    return error ? null : nums;
   }
 
   function kv(etiqueta, v, formato) {
@@ -459,41 +297,11 @@
   }
 
   function claveRegistro() {
-    const k = $("regKey").value.trim();
-    if (!k) { aviso("Escriba la clave de registro.", true); $("regKey").focus(); return ""; }
-    if ($("regRemember").checked) store.set("clave", k); else store.del("clave");
+    const caja = state.vista === "nuevo" ? "nue" : "reg";
+    const k = $(caja + "Key").value.trim();
+    if (!k) { aviso("Escriba la clave de registro.", true); $(caja + "Key").focus(); return ""; }
+    if ($(caja + "Remember").checked) store.set("clave", k); else store.del("clave");
     return k;
-  }
-
-  async function guardarSeccion(form) {
-    if (state.ocupado) return;
-    const valores = {};
-    let error = "";
-    form.querySelectorAll("input[data-campo]").forEach((inp) => {
-      if (inp.value.trim() === inp.dataset.original.trim()) return;
-      const tipo = inp.dataset.tipo;
-      if (tipo === "partes") {
-        const v = partesDe(form, inp.dataset.campo);
-        if (v === null) error = "Hay un número no válido.";
-        else valores[inp.dataset.campo] = v;
-      } else if (tipo === "suma") {
-        const v = leerSuma(inp.value);
-        if (v === null) error = "Revise el campo con sumas: solo números separados por +.";
-        else valores[inp.dataset.campo] = v;
-      } else if (tipo === "numero") {
-        if (inp.value.trim() === "") valores[inp.dataset.campo] = "";
-        else if (!isFinite(Number(inp.value))) error = "Hay un número no válido.";
-        else valores[inp.dataset.campo] = Number(inp.value);
-      } else {
-        valores[inp.dataset.campo] = inp.value.trim();
-      }
-    });
-    if (error) { aviso(error, true); return; }
-    if (!Object.keys(valores).length) { aviso("No hay cambios para guardar."); return; }
-    const clave = claveRegistro();
-    if (!clave) return;
-    const ok = await enviar({ accion: "guardarSeccion", clave, fecha: state.fecha, seccion: form.dataset.seccion, valores }, form.querySelector("button[type=submit]"), "Guardado en el Google Sheet.");
-    if (ok) volverAlInicio();
   }
 
   async function enviar(cuerpo, boton, ok) {
@@ -515,7 +323,7 @@
       render();
       return true;
     } catch (err) {
-      aviso(err.message, true);
+      aviso(/^Acción no reconocida/.test(err.message) ? "Falta actualizar el código de Apps Script en el Google Sheet." : err.message, true);
       return false;
     } finally {
       state.ocupado = false;
@@ -523,7 +331,7 @@
     }
   }
 
-  /* ---- despachos (gasolineras e industriales) ---- */
+  /* ---- gasolineras e industriales ---- */
 
   // Une las filas de la hoja en "destinos" con sus dos productos.
   function destinos(tipo, datos) {
@@ -534,7 +342,7 @@
         const k = [e.nombre, e.comercializadora, e.codigo, e.grupo].join("|");
         if (!mapa[k]) {
           mapa[k] = {
-            key: "g" + e.fila, nombre: e.nombre,
+            key: "g" + e.fila, nombre: e.nombre, com: e.comercializadora, transferencia: /TRANSF/i.test(e.grupo),
             sub: [e.comercializadora, e.codigo && "ARCH " + e.codigo, e.canton, e.provincia, e.grupo !== "Comercializadoras" ? e.grupo : ""].filter(Boolean).join(" · "),
             buscar: norm([e.nombre, e.comercializadora, e.codigo, e.canton, e.provincia, e.parroquia].join(" ")),
             filas: {}, dias: {}
@@ -550,7 +358,7 @@
     } else {
       datos.industriales.forEach((e) => {
         lista.push({
-          key: "i" + e.fila, nombre: e.nombre,
+          key: "i" + e.fila, nombre: e.nombre, com: e.comercializadora, transferencia: false,
           sub: [e.ruc && "RUC " + e.ruc, e.comercializadora, e.segmento, e.canton].filter(Boolean).join(" · "),
           buscar: norm([e.nombre, e.ruc, e.comercializadora, e.segmento, e.canton, e.provincia, e.autorizacion].join(" ")),
           filas: { ECOPAIS: e.fila, DIESEL: e.fila }, dias: e.dias
@@ -567,116 +375,66 @@
     return lista;
   }
 
-  function viajesDe(tipo, destino, prod) {
-    const fila = destino.filas[prod];
-    if (!fila) return null;
-    const k = fila + "|" + prod;
-    if (state.pend[tipo][k]) return state.pend[tipo][k];
-    const dia = destino.dias[state.fecha];
-    // Un 0 escrito en la hoja no es un viaje.
-    return ((dia && dia[prod]) || []).filter((v) => v !== 0);
+  /* ---------------- nueva gasolinera o industria ---------------- */
+
+  // [campo, etiqueta, obligatorio, ayuda]
+  const NUEVO = {
+    gasolineras: [["nombre", "Nombre de la gasolinera", true], ["provincia", "Provincia", true], ["canton", "Cantón", true], ["parroquia", "Parroquia"],
+      ["arch", "Código ARCH"], ["stc", "Código STC"], ["epp", "Código EPP", false, "El de 8 números que sale en el DESPACHO DIARIO"], ["jurisdiccion", "Jurisdicción ARCH"]],
+    industriales: [["nombre", "Nombre de la empresa", true], ["ruc", "RUC"], ["provincia", "Provincia", true], ["canton", "Cantón", true], ["parroquia", "Parroquia"],
+      ["direccion", "Dirección"], ["autorizacion", "Autorización"]]
+  };
+  const TRANSF = "TRANSFERENCIAS";
+
+  function distintos(lista) {
+    return Array.from(new Set(lista.filter(Boolean))).sort((x, y) => x.localeCompare(y, "es"));
   }
 
-  function renderDespachos(tipo) {
-    const lista = destinos(tipo, regDatos());
-    state._destinos = lista;
-    const conDatos = lista.filter((d) => PRODUCTOS.some((p) => (viajesDe(tipo, d, p.id) || []).length) ||
-      PRODUCTOS.some((p) => state.pend[tipo][d.filas[p.id] + "|" + p.id]));
-    // Lo ya guardado no se lista: solo aparece al pulsar "Corregir lo guardado".
-    const corregir = state.corregir === tipo + "|" + state.fecha;
-    const pendiente = (d) => PRODUCTOS.some((p) => state.pend[tipo][d.filas[p.id] + "|" + p.id]);
-    const visibles = corregir ? conDatos : conDatos.filter(pendiente);
-    const ocultos = conDatos.length - visibles.length;
-    const n = Object.keys(state.pend[tipo]).length;
-
-    $("regContent").innerHTML = `
-      <form id="despachoForm" class="dispatch-form" autocomplete="off">
-        <label class="field"><span>${tipo === "gasolineras" ? "Gasolinera" : "Cliente industrial"}</span>
-          <input id="destInput" list="destList" placeholder="Escriba el nombre, ${tipo === "gasolineras" ? "código ARCH o cantón" : "RUC o comercializadora"}">
-          <datalist id="destList">${lista.map((d) => `<option value="${esc(d.etiqueta)}"></option>`).join("")}</datalist>
-        </label>
-        ${PRODUCTOS.map((p) => `<label class="field"><span>${p.label} (galones)</span><input data-gal="${p.id}" type="number" step="any" inputmode="decimal" placeholder="Ej.: 9900"></label>`).join("")}
-        <button class="button button-primary" type="submit">Agregar</button>
-      </form>
-      <div class="form-actions">
-        <button id="guardarDespachos" class="button button-primary" type="button" ${n ? "" : "disabled"}>Guardar despachos${n ? " (" + n + " cambio" + (n === 1 ? "" : "s") + ")" : ""}</button>
-        <button id="cancelarDespachos" class="button button-outline" type="button">Cancelar</button>
-        ${ocultos ? `<button id="corregirDespachos" class="button button-light" type="button">Corregir lo guardado (${ocultos})</button>` : ""}
-      </div>
-      <div class="dispatch-list">
-        ${visibles.length ? visibles.map((d) => tarjetaDespacho(tipo, d)).join("") : `<div class="empty-state">No hay despachos por guardar.</div>`}
-      </div>`;
+  function renderNuevo() {
+    // No se vuelve a dibujar si ya está abierto, para no borrar lo escrito.
+    if (state.activo && !$("nuevoCampos").childElementCount) pintarNuevo();
   }
 
-  function tarjetaDespacho(tipo, d) {
-    const pend = PRODUCTOS.some((p) => state.pend[tipo][d.filas[p.id] + "|" + p.id]);
-    const filas = PRODUCTOS.filter((p) => d.filas[p.id]).map((p) => {
-      const v = viajesDe(tipo, d, p.id) || [];
-      return `<div class="prod-row"><span class="prod-name">${p.label}</span>
-        ${v.map((x, i) => `<span class="chip">${nf.format(x)}<button type="button" title="Quitar" data-quitar="${esc(d.key)}|${p.id}|${i}">×</button></span>`).join("") || '<span class="muted-small">—</span>'}
-        <span class="prod-total">${v.length ? nf.format(suma(v)) + " gal" : ""}</span></div>`;
-    }).join("");
-    return `<div class="dispatch-card${pend ? " pending" : ""}">
-      <div class="dispatch-head"><div><div class="dispatch-title">${esc(d.nombre)}</div><div class="dispatch-sub">${esc(d.sub)}</div></div>${pend ? '<span class="muted-small">Sin guardar</span>' : ""}</div>
-      ${filas}</div>`;
+  function pintarNuevo() {
+    const tipo = $("nuevoTipo").value, gas = tipo === "gasolineras", lista = state.activo[tipo];
+    const coms = distintos(lista.filter((e) => !gas || !/TRANSF/i.test(e.grupo)).map((e) => e.comercializadora));
+    const opcion = (v, t) => `<option value="${esc(v)}">${esc(t || v)}</option>`;
+    const campo = ([id, etiqueta, oblig, ayuda]) => {
+      const lugares = ["provincia", "canton", "parroquia"].includes(id);
+      return `<label class="field"><span>${etiqueta}${oblig ? " *" : ""}</span>
+        <input name="${id}" type="text" maxlength="150" ${oblig ? "required" : ""} ${id === "ruc" ? 'inputmode="numeric"' : ""} ${lugares ? `list="nue-${id}"` : ""}>
+        ${lugares ? `<datalist id="nue-${id}">${distintos(lista.map((e) => e[id])).map((v) => opcion(v)).join("")}</datalist>` : ""}
+        ${ayuda ? `<small>${ayuda}</small>` : ""}</label>`;
+    };
+    $("nuevoCampos").innerHTML = `
+      <label class="field"><span>Comercializadora *</span><select name="comercializadora" required>${opcion("", "— Elija —")}${coms.map((v) => opcion(v)).join("")}${gas ? opcion(TRANSF, "Transferencias EP Petroecuador") : ""}</select></label>
+      ${gas ? "" : `<label class="field"><span>Segmento *</span><select name="segmento" required></select></label>`}
+      ${NUEVO[tipo].map(campo).join("")}`;
+    if (!gas) pintarSegmentos();
   }
 
-  function agregarViaje(tipo) {
-    const etiqueta = $("destInput").value.trim();
-    const destino = state._destinos.find((d) => d.etiqueta === etiqueta) ||
-      state._destinos.filter((d) => d.buscar.includes(norm(etiqueta))).reduce((a, d, _, arr) => (arr.length === 1 ? d : a), null);
-    if (!destino) { aviso("Elija " + (tipo === "gasolineras" ? "una gasolinera" : "un cliente") + " de la lista.", true); $("destInput").focus(); return; }
-    const casilla = (id) => $("despachoForm").querySelector(`[data-gal="${id}"]`);
-    const nuevos = [];
-    for (const p of PRODUCTOS) {
-      const inp = casilla(p.id);
-      if (inp.value.trim() === "" && !inp.validity.badInput) continue;
-      const gal = Number(inp.value);
-      if (!isFinite(gal) || gal <= 0) { aviso("Revise los galones de " + p.label + ".", true); inp.focus(); return; }
-      if (!destino.filas[p.id]) { aviso("Esa gasolinera no tiene fila de " + p.label + " en la hoja.", true); inp.focus(); return; }
-      nuevos.push({ prod: p.id, gal });
-    }
-    if (!nuevos.length) { aviso("Escriba los galones de Ecopaís, de Diésel o de ambos.", true); casilla(PRODUCTOS[0].id).focus(); return; }
-    nuevos.forEach(({ prod, gal }) => {
-      state.pend[tipo][destino.filas[prod] + "|" + prod] = (viajesDe(tipo, destino, prod) || []).concat([gal]);
-    });
-    renderRegistro();
-    $("destInput").value = destino.etiqueta;
-    casilla(nuevos[0].prod).focus();
+  // Solo los segmentos que esa comercializadora ya tiene en la hoja.
+  function pintarSegmentos() {
+    const f = $("nuevoForm").elements, com = f.comercializadora.value;
+    const segs = distintos(state.activo.industriales.filter((e) => e.comercializadora === com).map((e) => e.segmento));
+    f.segmento.innerHTML = (segs.length === 1 ? "" : '<option value="">— Elija —</option>') + segs.map((s) => `<option>${esc(s)}</option>`).join("");
   }
 
-  function quitarViaje(tipo, ref) {
-    const [key, prod, i] = ref.split("|");
-    const destino = state._destinos.find((d) => d.key === key);
-    if (!destino) return;
-    const lista = (viajesDe(tipo, destino, prod) || []).slice();
-    lista.splice(Number(i), 1);
-    state.pend[tipo][destino.filas[prod] + "|" + prod] = lista;
-    renderRegistro();
-  }
-
-  async function guardarDespachos(tipo, boton) {
-    const cambios = Object.entries(state.pend[tipo]).map(([k, viajes]) => {
-      const [fila, producto] = k.split("|");
-      return { fila: Number(fila), producto, viajes };
-    });
-    if (!cambios.length) return;
+  async function guardarNuevo() {
+    if (state.ocupado || !state.activo) return;
+    const tipo = $("nuevoTipo").value, cliente = { tipo };
+    new FormData($("nuevoForm")).forEach((v, k) => { cliente[k] = String(v).trim().replace(/\s+/g, " ").toUpperCase(); });
+    if (cliente.ruc && !/^\d{13}$/.test(cliente.ruc)) { aviso("El RUC debe tener 13 números.", true); $("nuevoForm").elements.ruc.focus(); return; }
+    if (cliente.comercializadora === TRANSF) { cliente.comercializadora = "EP PETROECUADOR"; cliente.transferencia = true; }
     const clave = claveRegistro();
     if (!clave) return;
-    const pend = state.pend[tipo];
-    state.pend[tipo] = {};
-    const ok = await enviar({ accion: "guardarDespachos", clave, fecha: state.fecha, tipo, cambios }, boton, "Despachos guardados.");
-    if (!ok) { state.pend[tipo] = pend; render(); }
-    else volverAlInicio();
+    if (!window.confirm(`Se agregará ${cliente.nombre} en ${cliente.transferencia ? "Transferencias" : cliente.comercializadora} al Google Sheet. ¿Continuar?`)) return;
+    const ok = await enviar({ accion: "agregarCliente", clave, cliente }, $("nuevoGuardar"), cliente.nombre + " se agregó al Google Sheet.");
+    if (ok) { limpiarNuevo(); irA("home"); }
   }
 
-  /** Cancelar: borra lo escrito en la pestaña sin guardar nada. */
-  function cancelarIngreso() {
-    if (state.ocupado) return;
-    if (state.pend[state.tab]) state.pend[state.tab] = {};
-    state.corregir = "";
-    renderRegistro();
-    aviso("Ingreso cancelado: no se guardó nada.");
+  function limpiarNuevo() {
+    $("nuevoCampos").innerHTML = "";
   }
 
   async function cerrarMes() {
@@ -685,7 +443,7 @@
     const clave = claveRegistro();
     if (!clave) return;
     const ok = await enviar({ accion: "cerrarMes", clave, mes: a.clave }, $("closeMonthButton"), a.titulo + " cerrado. Ya puede registrar el mes nuevo.");
-    if (ok) { state.fecha = ""; state.pend = { gasolineras: {}, industriales: {} }; render(); }
+    if (ok) render();
   }
 
   /* ---------------- BLOQUE DE FECHAS (consultas) ---------------- */
@@ -917,10 +675,13 @@
 
   /* ---------------- eventos ---------------- */
 
+  const sinGuardar = () => !!(window.APP_ESC && window.APP_ESC.pendiente());
+
   function eventos() {
     document.querySelectorAll("[data-view]").forEach((b) => b.addEventListener("click", () => irA(b.dataset.view)));
     document.querySelectorAll(".back-home").forEach((b) => b.addEventListener("click", () => {
-      if (pendientes() && !window.confirm("Tiene despachos sin guardar. ¿Salir y descartarlos?")) return;
+      if (sinGuardar() && !window.confirm("El documento todavía no se ha guardado. ¿Salir y descartarlo?")) return;
+      limpiarNuevo();
       volverAlInicio();
     }));
     $("refreshButton").addEventListener("click", sincronizar);
@@ -928,57 +689,9 @@
     window.addEventListener("online", () => { pintarEstado(); sincronizar(); });
     window.addEventListener("offline", pintarEstado);
 
-    $("regDate").addEventListener("change", (e) => {
-      if (!e.target.value) return;
-      if (pendientes() && !window.confirm("Tiene despachos sin guardar de otra fecha. ¿Descartarlos?")) { e.target.value = state.fecha; return; }
-      state.pend = { gasolineras: {}, industriales: {} };
-      state.fecha = e.target.value;
-      const ant = state.activo.mesAnterior;
-      if (ant && state.fecha.slice(0, 7) === ant.clave) {
-        e.target.disabled = true;
-        cargarAnterior().then((ok) => {
-          e.target.disabled = false;
-          if (!ok) state.fecha = "";
-          renderRegistro();
-        });
-        return;
-      }
-      renderRegistro();
-    });
-    $("regTabs").addEventListener("click", (e) => {
-      const b = e.target.closest("[data-tab]");
-      if (!b) return;
-      state.tab = b.dataset.tab;
-      renderRegistro();
-    });
-    const cont = $("regContent");
-    cont.addEventListener("submit", (e) => {
-      e.preventDefault();
-      if (e.target.id === "seccionForm") guardarSeccion(e.target);
-      if (e.target.id === "despachoForm") agregarViaje(state.tab);
-    });
-    cont.addEventListener("input", (e) => {
-      const inp = e.target;
-      if (!inp.dataset || inp.dataset.original === undefined) return;
-      inp.classList.toggle("changed", inp.value.trim() !== inp.dataset.original.trim());
-      if (inp.dataset.tipo === "partes") {
-        const v = partesDe(cont.querySelector("#seccionForm"), inp.dataset.campo);
-        const t = cont.querySelector(`[data-total-de="${inp.dataset.campo}"]`);
-        if (t) t.innerHTML = v === null ? "Revise los números." : textoTotalPartes(state.tab, inp.dataset.campo, v);
-      }
-      if (inp.dataset.tipo === "suma") {
-        const v = leerSuma(inp.value);
-        const t = cont.querySelector(`[data-total-de="${inp.dataset.campo}"]`);
-        if (t) t.textContent = v === null ? "Revise el formato: 33937 + 42068" : "Total: " + fmt(v);
-      }
-    });
-    cont.addEventListener("click", (e) => {
-      const q = e.target.closest("[data-quitar]");
-      if (q) { quitarViaje(state.tab, q.dataset.quitar); return; }
-      if (e.target.id === "guardarDespachos") guardarDespachos(state.tab, e.target);
-      if (e.target.id === "cancelarSeccion" || e.target.id === "cancelarDespachos") cancelarIngreso();
-      if (e.target.id === "corregirSeccion" || e.target.id === "corregirDespachos") { state.corregir = state.tab + "|" + state.fecha; renderRegistro(); }
-    });
+    $("nuevoTipo").addEventListener("change", () => { if (state.activo) pintarNuevo(); });
+    $("nuevoCampos").addEventListener("change", (e) => { if (e.target.name === "comercializadora" && $("nuevoTipo").value === "industriales") pintarSegmentos(); });
+    $("nuevoForm").addEventListener("submit", (e) => { e.preventDefault(); guardarNuevo(); });
     $("closeMonthButton").addEventListener("click", cerrarMes);
 
     document.querySelectorAll("[data-rango]").forEach((caja) => {
@@ -1001,7 +714,7 @@
       $("resultCount").textContent = "Escriba un dato y pulse Buscar.";
     });
     $("listAllButton").addEventListener("click", () => buscar(true));
-    window.addEventListener("beforeunload", (e) => { if (pendientes()) { e.preventDefault(); e.returnValue = ""; } });
+    window.addEventListener("beforeunload", (e) => { if (sinGuardar()) { e.preventDefault(); e.returnValue = ""; } });
   }
 
   /* ---------------- inicio ---------------- */
@@ -1009,7 +722,7 @@
   async function iniciar() {
     eventos();
     const k = store.get("clave");
-    if (k) { $("regKey").value = k; $("regRemember").checked = true; }
+    if (k) ["reg", "nue"].forEach((c) => { $(c + "Key").value = k; $(c + "Remember").checked = true; });
     pintarEstado();
     if (!apiConfigurada()) {
       $("homeView").insertAdjacentHTML("afterbegin", '<div class="notice">Falta pegar la URL /exec de Apps Script en <strong>config.js</strong>.</div>');
@@ -1056,6 +769,29 @@
       if (state.ocupado) return false;
       const clave = claveRegistro();
       return clave ? enviar({ accion: "guardarSeccion", clave, fecha, seccion, valores }, null, "Guardado en el Google Sheet.") : false;
+    },
+    // Gasolineras y clientes industriales, con lo ya guardado ese día.
+    destinos: (f) => {
+      const d = datosDe(f) || state.activo;
+      return ["gasolineras", "industriales"].flatMap((tipo) => destinos(tipo, d).map((x) => ({
+        clave: tipo + ":" + x.etiqueta, tipo, nombre: x.nombre, com: x.com, transferencia: x.transferencia,
+        etiqueta: x.etiqueta, filas: x.filas, dia: x.dias[f] || {}
+      })));
+    },
+    leerSuma,
+    guardarDespachos: async (fecha, tipo, cambios) => {
+      if (state.ocupado) return false;
+      const clave = claveRegistro();
+      return clave ? enviar({ accion: "guardarDespachos", clave, fecha, tipo, cambios }, null, "Despachos guardados.") : false;
+    },
+    aprendidos: () => store.get("clientes") || {},
+    aprender: (id, clave) => store.set("clientes", Object.assign(store.get("clientes") || {}, { [id]: clave })),
+    // El lector avisa qué documento es, por si se subió en la otra sección.
+    documento: (doc) => {
+      if (state.doc === doc) return;
+      state.doc = doc;
+      renderRegistro();
+      aviso("Este documento es " + DOCS[doc].titulo + ": se cambió a esa sección.");
     },
     terminado: (texto) => { volverAlInicio(); aviso(texto); }
   };

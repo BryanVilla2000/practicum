@@ -46,9 +46,19 @@
         </div>
       </div>
       <div class="module-grid">
-        <button class="module-card module-card-strong" type="button" data-view="registro">
+        <button class="module-card module-card-strong" type="button" data-view="movimientos">
+          <span class="module-icon">1</span>
+          <span class="module-copy"><strong>MOVIMIENTOS LA TOMA</strong><small>Subir el informe: existencias, ingresos y Ecopaís</small></span>
+          <span class="module-arrow">›</span>
+        </button>
+        <button class="module-card module-card-strong" type="button" data-view="despachos">
+          <span class="module-icon">2</span>
+          <span class="module-copy"><strong>DESPACHO DIARIO</strong><small>Subir el documento: gasolineras, transferencias e industriales</small></span>
+          <span class="module-arrow">›</span>
+        </button>
+        <button class="module-card" type="button" data-view="nuevo">
           <span class="module-icon">+</span>
-          <span class="module-copy"><strong>Registro diario</strong><small>Existencias, ingresos, despachos, Ecopaís, gasolineras e industriales</small></span>
+          <span class="module-copy"><strong>Agregar gasolinera o industria</strong><small>Crea su fila en el Google Sheet, con fórmulas y totales</small></span>
           <span class="module-arrow">›</span>
         </button>
         <button class="module-card" type="button" data-view="dia">
@@ -84,20 +94,16 @@
       <div class="section-topline">
         <div>
           <p class="eyebrow eyebrow-blue">REGISTRO DIARIO</p>
-          <h2 id="registroTitle">Registro diario</h2>
-          <p class="muted">Escriba solo los datos del día. Las demás hojas se calculan solas en el Google Sheet.</p>
+          <h2 id="registroTitle"></h2>
+          <p id="registroText" class="muted"></p>
         </div>
         <button class="button button-light back-home" type="button">← Menú</button>
       </div>
 
-      <div id="registroLocked" class="notice hidden"></div>
+      <div id="registroNota" class="notice hidden"></div>
 
       <div id="registroBody">
         <div class="form-row">
-          <label class="field">
-            <span>Fecha</span>
-            <input id="regDate" type="date">
-          </label>
           <label class="field">
             <span>Clave de registro</span>
             <input id="regKey" type="password" autocomplete="current-password" placeholder="Clave">
@@ -127,9 +133,6 @@
           <div id="escInforme"></div>
         </div>
 
-        <div id="regTabs" class="tabs" role="tablist"></div>
-        <div id="regContent"></div>
-
         <details class="danger-zone">
           <summary>Cierre de mes</summary>
           <p class="muted">El cierre se hace solo apenas empieza el día 2 de cada mes (00:00), porque el día 1 todavía se registra el último día del mes anterior. Use este botón únicamente si necesita cerrar antes.
@@ -137,6 +140,35 @@
           <button id="closeMonthButton" class="button button-danger" type="button">Cerrar el mes ahora</button>
         </details>
       </div>
+    </section>
+
+    <!-- NUEVA GASOLINERA O INDUSTRIA -->
+    <section id="nuevoView" class="panel view hidden">
+      <div class="section-topline">
+        <div>
+          <p class="eyebrow eyebrow-blue">REGISTRO</p>
+          <h2>Agregar gasolinera o industria</h2>
+          <p class="muted">Se crea en el Google Sheet dentro de su comercializadora, con el mismo formato y sumada en los totales. Los campos con * son obligatorios.</p>
+        </div>
+        <button class="button button-light back-home" type="button">← Menú</button>
+      </div>
+      <form id="nuevoForm" autocomplete="off">
+        <div class="form-row">
+          <label class="field">
+            <span>¿Qué va a agregar?</span>
+            <select id="nuevoTipo"><option value="gasolineras">Gasolinera</option><option value="industriales">Industria</option></select>
+          </label>
+          <label class="field">
+            <span>Clave de registro</span>
+            <input id="nueKey" type="password" autocomplete="current-password" placeholder="Clave">
+          </label>
+          <label class="check">
+            <input id="nueRemember" type="checkbox"> Recordar en este dispositivo
+          </label>
+        </div>
+        <div id="nuevoCampos" class="group-grid"></div>
+        <div class="form-actions"><button id="nuevoGuardar" class="button button-primary" type="submit">Agregar al Google Sheet</button></div>
+      </form>
     </section>
 
     <!-- RESUMEN DEL DÍA -->
