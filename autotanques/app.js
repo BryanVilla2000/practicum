@@ -221,7 +221,7 @@
         ${glp ? "" : campo("conductor", "Conductor", r.conductor) + `
         <label class="field"><span>Producto</span><select name="producto" data-inicial="${esc(r.producto || "")}"><option value="">Elija…</option>
           ${Object.entries(opciones).map(([k, t]) => `<option value="${esc(k)}"${k === r.producto ? " selected" : ""}>${esc(k)} · ${esc(t)}</option>`).join("")}</select></label>
-        ${campo("guia", "Guía de remisión", r.guia, 'type="text" maxlength="40" placeholder="Ej.: 010-045-0058353"')}
+        ${campo("guia", "Guía de remisión", r.guia, 'type="text" inputmode="numeric" maxlength="40" placeholder="Ej.: 010-045-0058353"')}
         ${campo("api", "API de la guía", r.api, NUM)}`}
         ${campo("inspector", "Inspector", r.inspector)}
       </div></fieldset>
@@ -293,6 +293,21 @@
       // Solo reemplaza lo que esté vacío o lo que puso el autollenado anterior.
       if (!f[n].value || f[n].value === f[n].dataset.auto) { f[n].value = v[n]; f[n].dataset.auto = v[n]; }
     });
+  }
+
+  /** Guía de remisión: 000-000-0000000. Se escriben solo números y los guiones se ponen solos. */
+  function formatoGuia(inp, borrando) {
+    const antes = inp.value.slice(0, inp.selectionStart).replace(/\D/g, "").length;
+    const n = inp.value.replace(/\D/g, "");
+    let t = n.slice(0, 3);
+    if (n.length > 3 || (n.length === 3 && !borrando)) t += "-" + n.slice(3, 6);
+    if (n.length > 6 || (n.length === 6 && !borrando)) t += "-" + n.slice(6);
+    inp.value = t;
+    // El cursor queda después del mismo número en el que estaba.
+    let pos = 0;
+    for (let k = 0; k < antes && pos < t.length; pos++) if (t[pos] !== "-") k++;
+    if (!borrando && t[pos] === "-") pos++;
+    inp.setSelectionRange(pos, pos);
   }
 
   function numerarSellos() {
@@ -521,6 +536,7 @@
     form.addEventListener("submit", (e) => { e.preventDefault(); guardar(form.querySelector("[type=submit]")); });
     form.addEventListener("input", (e) => {
       if (e.target.name === "placa") autollenar();
+      if (e.target.name === "guia") formatoGuia(e.target, /^delete/.test(e.inputType || ""));
       if (e.target.name === "selloValvula") numerarSellos();
       calcular();
     });
