@@ -593,10 +593,7 @@
     const pendiente = (d) => PRODUCTOS.some((p) => state.pend[tipo][d.filas[p.id] + "|" + p.id]);
     const visibles = corregir ? conDatos : conDatos.filter(pendiente);
     const ocultos = conDatos.length - visibles.length;
-    const tot = { ECOPAIS: 0, DIESEL: 0 };
-    conDatos.forEach((d) => PRODUCTOS.forEach((p) => { tot[p.id] += suma(viajesDe(tipo, d, p.id)); }));
     const n = Object.keys(state.pend[tipo]).length;
-    const nombreTipo = tipo === "gasolineras" ? "gasolinera" : "cliente industrial";
 
     $("regContent").innerHTML = `
       <form id="despachoForm" class="dispatch-form" autocomplete="off">
@@ -607,7 +604,6 @@
         ${PRODUCTOS.map((p) => `<label class="field"><span>${p.label} (galones)</span><input data-gal="${p.id}" type="number" step="any" inputmode="decimal" placeholder="Ej.: 9900"></label>`).join("")}
         <button class="button button-primary" type="submit">Agregar</button>
       </form>
-      <div class="totals-bar"><span>Total del día: <strong>${fechaLarga(state.fecha)}</strong></span><span>Ecopaís: <strong>${nf.format(tot.ECOPAIS)}</strong> gal</span><span>Diésel: <strong>${nf.format(tot.DIESEL)}</strong> gal</span><span>${conDatos.length} ${conDatos.length === 1 ? nombreTipo : (tipo === "gasolineras" ? "gasolineras" : "clientes industriales")}</span></div>
       <div class="form-actions">
         <button id="guardarDespachos" class="button button-primary" type="button" ${n ? "" : "disabled"}>Guardar despachos${n ? " (" + n + " cambio" + (n === 1 ? "" : "s") + ")" : ""}</button>
         <button id="cancelarDespachos" class="button button-outline" type="button">Cancelar</button>

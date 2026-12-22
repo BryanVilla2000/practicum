@@ -107,7 +107,6 @@ h3 { margin: 0 0 10px; font-size: 15px; color: var(--navy); }
 .chip { display: inline-flex; align-items: center; gap: 6px; padding: 5px 6px 5px 10px; border-radius: 999px; background: var(--blue-soft); color: var(--navy); font-size: 12px; font-weight: 700; }
 .chip button { border: 0; background: #fff; color: var(--red); border-radius: 50%; width: 20px; height: 20px; cursor: pointer; font-weight: 800; line-height: 1; }
 .prod-total { margin-left: auto; font-size: 12px; font-weight: 800; }
-.totals-bar { display: flex; gap: 14px; flex-wrap: wrap; padding: 10px 14px; margin-top: 14px; border-radius: 10px; background: var(--blue-soft); font-size: 13px; color: var(--navy); }
 
 /* Búsqueda y resultados */
 .search-form { margin: 0 0 16px; }
