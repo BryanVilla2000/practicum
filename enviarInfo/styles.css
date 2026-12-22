@@ -81,7 +81,7 @@ h3 { margin: 0 0 10px; font-size: 15px; color: var(--navy); }
 .tab .dot { display: inline-block; width: 7px; height: 7px; margin-left: 6px; border-radius: 50%; background: #1f9d6b; vertical-align: middle; }
 .group { border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin: 0 0 12px; }
 .group legend { padding: 0 6px; font-size: 12px; font-weight: 800; color: var(--navy); text-transform: uppercase; letter-spacing: .4px; }
-.group-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+.group-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; align-items: start; }
 .form-actions { display: flex; gap: 9px; align-items: center; flex-wrap: wrap; margin-top: 14px; }
 .calc-box { margin-top: 16px; padding: 14px; border-radius: 12px; background: #f7f9fc; border: 1px solid var(--line); }
 .calc-box h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .4px; }
