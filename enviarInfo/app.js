@@ -12,8 +12,7 @@
     { id: "ecopais", label: "Mov. Ecopaís" },
     { id: "actas", label: "Dif. actas (consulta)" },
     { id: "gasolineras", label: "Gasolineras", despachos: true },
-    { id: "industriales", label: "Industriales", despachos: true },
-    { id: "mopro", label: "Mopro (responsables)" }
+    { id: "industriales", label: "Industriales", despachos: true }
   ];
   const PRODUCTOS = [{ id: "ECOPAIS", label: "Ecopaís" }, { id: "DIESEL", label: "Diésel P." }];
   const VOLUMENES_BASE = [990, 1980, 2970, 3960, 4950, 5940, 9900];
@@ -324,9 +323,6 @@
     else renderSeccion(tab.id);
   }
 
-  // Las temperaturas ya no se registran desde la app.
-  const sinTemperaturas = (lista) => lista.filter((c) => !/\btemp(eratura|\.)/i.test((c.grupo || "") + " " + c.etiqueta));
-
   function tabConDatos(id) {
     const a = regDatos(), f = state.fecha;
     if (id === "gasolineras") return a.gasolineras.some((e) => e.dias[f]);
@@ -334,7 +330,7 @@
     const sec = a.esquema.find((s) => s.id === id);
     const reg = a.registros[id] && a.registros[id][f];
     if (!sec || !reg) return false;
-    return sinTemperaturas(sec.campos).some((c) => tieneValor(reg[c.id]));
+    return sec.campos.some((c) => tieneValor(reg[c.id]));
   }
 
   function tieneValor(v) {
@@ -349,8 +345,8 @@
   function renderSeccion(id) {
     const a = regDatos();
     const sec = a.esquema.find((s) => s.id === id);
-    const campos = sinTemperaturas(sec.campos);
-    const calculados = sinTemperaturas(sec.calculados);
+    const campos = sec.campos;
+    const calculados = sec.calculados;
     const reg = (a.registros[id] && a.registros[id][state.fecha]) || null;
     if (!reg) {
       $("regContent").innerHTML = `<div class="empty-state">No se encontró la fila del ${esc(state.fecha)} en la hoja ${esc(sec.titulo)}.</div>`;
@@ -637,13 +633,10 @@
           <input id="destInput" list="destList" placeholder="Escriba el nombre, ${tipo === "gasolineras" ? "código ARCH o cantón" : "RUC o comercializadora"}">
           <datalist id="destList">${lista.map((d) => `<option value="${esc(d.etiqueta)}"></option>`).join("")}</datalist>
         </label>
-        <label class="field"><span>Producto</span>
-          <select id="prodInput">${PRODUCTOS.map((p) => `<option value="${p.id}">${p.label}</option>`).join("")}</select>
-        </label>
-        <label class="field"><span>Galones</span><input id="galInput" type="number" step="any" inputmode="decimal" placeholder="Ej.: 9900"></label>
+        ${PRODUCTOS.map((p) => `<label class="field"><span>${p.label} (galones)</span><input data-gal="${p.id}" type="number" step="any" inputmode="decimal" placeholder="Ej.: 9900"></label>`).join("")}
         <button class="button button-primary" type="submit">Agregar</button>
       </form>
-      <div class="quick" aria-label="Volúmenes frecuentes">${volumenesFrecuentes(lista).map((v) => `<button type="button" data-vol="${v}">${nf.format(v)}</button>`).join("")}</div>
+      ${PRODUCTOS.map((p) => `<div class="quick" aria-label="Volúmenes frecuentes de ${p.label}"><span class="prod-name">${p.label}</span>${volumenesFrecuentes(lista).map((v) => `<button type="button" data-vol="${v}" data-prod="${p.id}">${nf.format(v)}</button>`).join("")}</div>`).join("")}
       <div class="totals-bar"><span><strong>${fechaLarga(state.fecha)}</strong></span><span>Ecopaís: <strong>${nf.format(tot.ECOPAIS)}</strong> gal</span><span>Diésel: <strong>${nf.format(tot.DIESEL)}</strong> gal</span><span>${conDatos.length} ${conDatos.length === 1 ? nombreTipo : (tipo === "gasolineras" ? "gasolineras" : "clientes industriales")}</span></div>
       <div class="form-actions">
         <button id="guardarDespachos" class="button button-primary" type="button" ${n ? "" : "disabled"}>Guardar despachos${n ? " (" + n + " cambio" + (n === 1 ? "" : "s") + ")" : ""}</button>
@@ -673,17 +666,23 @@
     const destino = state._destinos.find((d) => d.etiqueta === etiqueta) ||
       state._destinos.filter((d) => d.buscar.includes(norm(etiqueta))).reduce((a, d, _, arr) => (arr.length === 1 ? d : a), null);
     if (!destino) { aviso("Elija " + (tipo === "gasolineras" ? "una gasolinera" : "un cliente") + " de la lista.", true); $("destInput").focus(); return; }
-    const prod = $("prodInput").value;
-    if (!destino.filas[prod]) { aviso("Esa gasolinera no tiene fila de " + prod + " en la hoja.", true); return; }
-    const gal = Number($("galInput").value);
-    if (!isFinite(gal) || gal <= 0) { aviso("Escriba los galones del viaje.", true); $("galInput").focus(); return; }
-    const k = destino.filas[prod] + "|" + prod;
-    state.pend[tipo][k] = (viajesDe(tipo, destino, prod) || []).concat([gal]);
-    const prodSel = prod;
+    const casilla = (id) => $("despachoForm").querySelector(`[data-gal="${id}"]`);
+    const nuevos = [];
+    for (const p of PRODUCTOS) {
+      const inp = casilla(p.id);
+      if (inp.value.trim() === "" && !inp.validity.badInput) continue;
+      const gal = Number(inp.value);
+      if (!isFinite(gal) || gal <= 0) { aviso("Revise los galones de " + p.label + ".", true); inp.focus(); return; }
+      if (!destino.filas[p.id]) { aviso("Esa gasolinera no tiene fila de " + p.label + " en la hoja.", true); inp.focus(); return; }
+      nuevos.push({ prod: p.id, gal });
+    }
+    if (!nuevos.length) { aviso("Escriba los galones de Ecopaís, de Diésel o de ambos.", true); casilla(PRODUCTOS[0].id).focus(); return; }
+    nuevos.forEach(({ prod, gal }) => {
+      state.pend[tipo][destino.filas[prod] + "|" + prod] = (viajesDe(tipo, destino, prod) || []).concat([gal]);
+    });
     renderRegistro();
     $("destInput").value = destino.etiqueta;
-    $("prodInput").value = prodSel;
-    $("galInput").focus();
+    casilla(nuevos[0].prod).focus();
   }
 
   function quitarViaje(tipo, ref) {
@@ -919,7 +918,7 @@
     });
     cont.addEventListener("click", (e) => {
       const vol = e.target.closest("[data-vol]");
-      if (vol) { $("galInput").value = vol.dataset.vol; agregarViaje(state.tab); return; }
+      if (vol) { cont.querySelector(`[data-gal="${vol.dataset.prod}"]`).value = vol.dataset.vol; agregarViaje(state.tab); return; }
       const q = e.target.closest("[data-quitar]");
       if (q) { quitarViaje(state.tab, q.dataset.quitar); return; }
       if (e.target.id === "guardarDespachos") guardarDespachos(state.tab, e.target);

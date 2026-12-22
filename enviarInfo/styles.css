@@ -96,7 +96,7 @@ h3 { margin: 0 0 10px; font-size: 15px; color: var(--navy); }
 
 /* Despachos */
 .dispatch-form { display: grid; grid-template-columns: minmax(220px, 2fr) minmax(140px, 1fr) minmax(130px, 1fr) auto; gap: 10px; align-items: end; padding: 14px; border-radius: 12px; background: #f7f9fc; border: 1px solid var(--line); }
-.quick { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.quick { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .quick button { border: 1px solid #c8d9ec; background: #fff; color: var(--navy); border-radius: 999px; padding: 6px 11px; font-size: 12px; font-weight: 700; cursor: pointer; font-family: inherit; }
 .dispatch-list { display: grid; gap: 10px; margin-top: 14px; }
 .dispatch-card { border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; background: #fff; }
