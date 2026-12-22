@@ -48,12 +48,12 @@
       <div class="module-grid">
         <button class="module-card module-card-strong" type="button" data-view="registro">
           <span class="module-icon">+</span>
-          <span class="module-copy"><strong>Registro diario</strong><small>Existencias, ingresos, despachos, Ecopaís, actas, gasolineras e industriales</small></span>
+          <span class="module-copy"><strong>Registro diario</strong><small>Existencias, ingresos, despachos, Ecopaís, gasolineras e industriales</small></span>
           <span class="module-arrow">›</span>
         </button>
         <button class="module-card" type="button" data-view="dia">
           <span class="module-icon">D</span>
-          <span class="module-copy"><strong>Resumen del día</strong><small>Todo lo registrado y calculado en una fecha</small></span>
+          <span class="module-copy"><strong>Resumen por fechas</strong><small>Todo lo registrado y calculado en una fecha o entre dos fechas</small></span>
           <span class="module-arrow">›</span>
         </button>
         <button class="module-card" type="button" data-view="gasolineras">
@@ -64,6 +64,11 @@
         <button class="module-card" type="button" data-view="industriales">
           <span class="module-icon">I</span>
           <span class="module-copy"><strong>Clientes industriales</strong><small>Despachos por cliente, RUC o comercializadora</small></span>
+          <span class="module-arrow">›</span>
+        </button>
+        <button class="module-card" type="button" data-view="actas">
+          <span class="module-icon">A</span>
+          <span class="module-copy"><strong>Diferencias de actas</strong><small>Accuload contra facturado, día por día</small></span>
           <span class="module-arrow">›</span>
         </button>
         <button class="module-card" type="button" data-view="mes">
@@ -119,14 +124,12 @@
       <div class="section-topline">
         <div>
           <p class="eyebrow eyebrow-blue">CONSULTA</p>
-          <h2>Resumen del día</h2>
-          <p class="muted">Seleccione una fecha del mes elegido.</p>
+          <h2>Resumen por fechas</h2>
+          <p class="muted">Elija un día (misma fecha en las dos casillas) o un bloque de fechas del mes elegido.</p>
         </div>
         <button class="button button-light back-home" type="button">← Menú</button>
       </div>
-      <div class="form-row">
-        <label class="field"><span>Fecha</span><input id="diaDate" type="date"></label>
-      </div>
+      <div class="form-row" data-rango></div>
       <div id="diaContent" class="results"></div>
     </section>
 
@@ -140,6 +143,7 @@
         </div>
         <button class="button button-light back-home" type="button">← Menú</button>
       </div>
+      <div class="form-row" data-rango></div>
       <form id="searchForm" class="search-form">
         <label for="searchInput">Dato que desea buscar</label>
         <input id="searchInput" type="search" autocomplete="off">
@@ -155,6 +159,20 @@
       <div id="buscarResults" class="results"></div>
     </section>
 
+    <!-- DIFERENCIAS DE ACTAS -->
+    <section id="actasView" class="panel view hidden">
+      <div class="section-topline">
+        <div>
+          <p class="eyebrow eyebrow-blue">CONSULTA</p>
+          <h2 id="actasTitle">Diferencias de actas</h2>
+          <p class="muted">Se calcula sola con lo registrado en Mov. Ecopaís, Ingresos y despachos e Industriales. Diferencia = Accuload − facturado.</p>
+        </div>
+        <button class="button button-light back-home" type="button">← Menú</button>
+      </div>
+      <div class="form-row" data-rango></div>
+      <div id="actasContent"></div>
+    </section>
+
     <!-- RESUMEN DEL MES -->
     <section id="mesView" class="panel view hidden">
       <div class="section-topline">
@@ -165,6 +183,7 @@
         </div>
         <button class="button button-light back-home" type="button">← Menú</button>
       </div>
+      <div class="form-row" data-rango></div>
       <div id="mesContent"></div>
     </section>
 

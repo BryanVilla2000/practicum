@@ -10,7 +10,6 @@
     { id: "existencias", label: "Existencias" },
     { id: "ingresos", label: "Ingresos y despachos" },
     { id: "ecopais", label: "Mov. Ecopaís" },
-    { id: "actas", label: "Dif. actas (consulta)" },
     { id: "gasolineras", label: "Gasolineras", despachos: true },
     { id: "industriales", label: "Industriales", despachos: true }
   ];
@@ -31,6 +30,7 @@
     fecha: "",
     corregir: "",      // "pestaña|fecha" cuyos datos guardados se están corrigiendo
     pend: { gasolineras: {}, industriales: {} },
+    rangos: {},        // bloque de fechas elegido en cada consulta
     buscarTipo: "gasolineras",
     ocupado: false
   };
@@ -251,9 +251,11 @@
   function render() {
     pintarEstado();
     if (!state.datos) return;
+    pintarRango();
     if (state.vista === "registro") renderRegistro();
     else if (state.vista === "dia") renderDia();
     else if (state.vista === "gasolineras" || state.vista === "industriales") renderBuscarCabecera();
+    else if (state.vista === "actas") renderActas();
     else if (state.vista === "mes") renderMes();
   }
 
@@ -393,14 +395,6 @@
           }).join("")}
         </div>
       </fieldset>`).join("");
-    if (!sec.campos.length) {
-      $("regContent").innerHTML = `
-        <div class="empty-state">Esta hoja no se llena: se calcula sola con lo registrado en Mov. Ecopaís, Ingresos y Industriales. Aquí solo puede revisar si concuerda.</div>
-        <div class="calc-box"><h3>Control del día</h3>
-          <div class="kv-grid">${sec.calculados.map((c) => kv(c.etiqueta, reg[c.id], c.formato)).join("")}</div>
-        </div>`;
-      return;
-    }
     const calc = calculados.length ? `
       <div class="calc-box">
         <h3>Calculado por la hoja (después de guardar)</h3>
@@ -694,18 +688,95 @@
     if (ok) { state.fecha = ""; state.pend = { gasolineras: {}, industriales: {} }; render(); }
   }
 
-  /* ---------------- RESUMEN DEL DÍA ---------------- */
+  /* ---------------- BLOQUE DE FECHAS (consultas) ---------------- */
+
+  /** Fechas elegidas en la consulta abierta; por defecto ayer (resumen por fechas) o todo el mes. */
+  function rango() {
+    const d = state.datos, dias = diasDelMes(d);
+    const r = state.rangos[state.vista];
+    if (r && dias.includes(r.desde) && dias.includes(r.hasta)) return r;
+    const ayer = limitarFecha(ayerYmd(), d);
+    return (state.rangos[state.vista] = state.vista === "dia"
+      ? { desde: ayer, hasta: ayer }
+      : { desde: dias[0], hasta: dias[dias.length - 1] });
+  }
+
+  function diasRango() {
+    const r = rango();
+    return diasDelMes(state.datos).filter((f) => f >= r.desde && f <= r.hasta);
+  }
+
+  function textoRango() {
+    const r = rango();
+    return r.desde === r.hasta ? fechaLarga(r.desde)
+      : "del " + Number(r.desde.slice(8)) + " al " + Number(r.hasta.slice(8)) + " de " + state.datos.titulo;
+  }
+
+  function avisoRango() {
+    const r = rango();
+    return r.desde > r.hasta ? '<div class="notice">La fecha «Desde» debe ser anterior o igual a «Hasta».</div>' : "";
+  }
+
+  function pintarRango() {
+    const caja = document.querySelector(".view:not(.hidden) [data-rango]");
+    if (!caja) return;
+    const r = rango(), dias = diasDelMes(state.datos);
+    caja.querySelectorAll("input").forEach((inp) => {
+      inp.min = dias[0];
+      inp.max = dias[dias.length - 1];
+      const v = r[inp.dataset.extremo];
+      if (inp.value !== v) inp.value = v;
+    });
+  }
+
+  function cambiarRango(extremo, valor) {
+    if (!valor || !state.datos) return;
+    if (!diasDelMes(state.datos).includes(valor)) {
+      aviso("Elija fechas de " + state.datos.titulo + ". Para otro mes, cámbielo arriba en «Mes».", true);
+      return;
+    }
+    const r = Object.assign({}, rango());
+    // Con un solo día elegido, mover «Desde» mueve también «Hasta».
+    if (extremo === "desde" && r.desde === r.hasta) r.hasta = valor;
+    r[extremo] = valor;
+    state.rangos[state.vista] = r;
+    render();
+  }
+
+  function enRango(lista) {
+    const dias = diasRango();
+    return lista.map((x) => Object.assign({}, x, { dias: Object.fromEntries(Object.entries(x.dias).filter(([f]) => dias.includes(f))) }));
+  }
+
+  function celda(v, formato) {
+    const malo = v === "NO" || (typeof v === "string" && v.startsWith("#"));
+    return `<td class="${malo ? "bad" : ""}">${esc(fmt(v, formato))}</td>`;
+  }
+
+  /* ---------------- RESUMEN POR FECHAS ---------------- */
 
   function renderDia() {
     const d = state.datos;
-    const dias = diasDelMes(d);
-    const inp = $("diaDate");
-    inp.min = dias[0];
-    inp.max = dias[dias.length - 1];
-    if (!inp.value || !dias.includes(inp.value)) inp.value = limitarFecha(ayerYmd(), d);
-    const f = inp.value;
+    const mal = avisoRango();
+    if (mal) { $("diaContent").innerHTML = mal; return; }
+    const dias = diasRango();
+    const f = dias[0];
+    const varios = dias.length > 1;
+
+    const tablaSeccion = (sec) => {
+      const regs = d.registros[sec.id] || {};
+      const conCampos = dias.filter((x) => regs[x] && (sec.campos.length ? sec.campos : sec.calculados).some((c) => tieneValor(regs[x][c.id]) && regs[x][c.id] !== 0 && regs[x][c.id] !== "SI"));
+      const cols = sec.campos.map((c) => ({ id: c.id, et: (c.grupo ? c.grupo + " · " : "") + c.etiqueta }))
+        .concat(sec.calculados.map((c) => ({ id: c.id, et: c.etiqueta, formato: c.formato })))
+        .filter((c) => conCampos.some((x) => tieneValor(regs[x][c.id])));
+      if (!cols.length) return "";
+      return `<div class="result-card"><div class="result-head"><div class="result-title">${esc(sec.titulo)}</div></div>
+        <div class="result-body"><div class="table-wrap"><table class="tabla-dias"><thead><tr><th>Día</th>${cols.map((c) => `<th>${esc(c.et)}</th>`).join("")}</tr></thead>
+        <tbody>${conCampos.map((x) => `<tr><td>${esc(x.slice(8))}</td>${cols.map((c) => celda(regs[x][c.id], c.formato)).join("")}</tr>`).join("")}</tbody></table></div></div></div>`;
+    };
 
     const tarjetas = d.esquema.filter((sec) => sec.id !== "mopro").map((sec) => {
+      if (varios) return tablaSeccion(sec);
       const reg = d.registros[sec.id] && d.registros[sec.id][f];
       if (!reg) return "";
       const items = sec.campos.map((c) => ({ et: (c.grupo ? c.grupo + " · " : "") + c.etiqueta, v: reg[c.id] }))
@@ -717,13 +788,13 @@
     }).join("");
 
     const despacho = (tipo, titulo) => {
-      const lista = destinos(tipo, d).filter((x) => x.dias[f]);
+      const lista = enRango(destinos(tipo, d)).filter((x) => Object.keys(x.dias).length);
       if (!lista.length) return "";
       const tot = { ECOPAIS: 0, DIESEL: 0 };
       const filas = lista.map((x) => {
-        const e = x.dias[f].ECOPAIS || [], g = x.dias[f].DIESEL || [];
+        const e = Object.values(x.dias).flatMap((v) => v.ECOPAIS || []), g = Object.values(x.dias).flatMap((v) => v.DIESEL || []);
         tot.ECOPAIS += suma(e); tot.DIESEL += suma(g);
-        return `<tr><td>${esc(x.nombre)}<br><small>${esc(x.sub)}</small></td><td>${celdaViajes(e)}</td><td>${celdaViajes(g)}</td></tr>`;
+        return `<tr><td>${esc(x.nombre)}<br><small>${esc(x.sub)}</small></td><td>${varios ? fmt(e) : celdaViajes(e)}</td><td>${varios ? fmt(g) : celdaViajes(g)}</td></tr>`;
       }).join("");
       return `<div class="result-card"><div class="result-head"><div class="result-title">${titulo}</div>
         <div class="result-subtitle">${lista.length} con despachos · Ecopaís ${nf.format(tot.ECOPAIS)} gal · Diésel ${nf.format(tot.DIESEL)} gal</div></div>
@@ -732,8 +803,8 @@
     };
 
     const cuerpo = tarjetas + despacho("gasolineras", "Despachos a gasolineras") + despacho("industriales", "Despachos a clientes industriales");
-    $("diaContent").innerHTML = `<p class="muted"><strong>${esc(fechaLarga(f))}</strong></p>` +
-      (cuerpo || `<div class="empty-state">No hay datos registrados el ${esc(fechaLarga(f))}.</div>`);
+    $("diaContent").innerHTML = `<p class="muted"><strong>${esc(textoRango())}</strong></p>` +
+      (cuerpo || `<div class="empty-state">No hay datos registrados: ${esc(textoRango())}.</div>`);
   }
 
   function celdaViajes(v) {
@@ -757,7 +828,9 @@
   function buscar(todos) {
     state._listarTodos = !!todos;
     const q = norm($("searchInput").value);
-    const lista = destinos(state.buscarTipo, state.datos);
+    const mal = avisoRango();
+    if (mal) { $("resultCount").textContent = ""; $("buscarResults").innerHTML = mal; return; }
+    const lista = enRango(destinos(state.buscarTipo, state.datos));
     let res;
     if (todos) res = lista.filter((d) => Object.keys(d.dias).length);
     else {
@@ -765,7 +838,7 @@
       const palabras = q.split(/\s+/);
       res = lista.filter((d) => palabras.every((p) => d.buscar.includes(p)));
     }
-    $("resultCount").textContent = res.length + " resultado" + (res.length === 1 ? "" : "s") + " en " + state.datos.titulo;
+    $("resultCount").textContent = res.length + " resultado" + (res.length === 1 ? "" : "s") + " · " + textoRango();
     $("buscarResults").innerHTML = res.length ? res.slice(0, 80).map(tarjetaConsulta).join("") +
       (res.length > 80 ? `<div class="empty-state">Se muestran 80 de ${res.length}. Escriba un dato más preciso.</div>` : "")
       : `<div class="empty-state">No se encontraron resultados.</div>`;
@@ -783,11 +856,31 @@
       <div class="result-subtitle">${esc(d.sub)}</div>
       <div class="result-subtitle"><strong>${fechas.length}</strong> día${fechas.length === 1 ? "" : "s"} con despacho · Ecopaís <strong>${nf.format(tot.ECOPAIS)}</strong> gal · Diésel <strong>${nf.format(tot.DIESEL)}</strong> gal</div></div>
       ${fechas.length ? `<div class="result-body"><div class="table-wrap"><table><thead><tr><th>Día</th><th>Ecopaís</th><th>Diésel</th></tr></thead>
-      <tbody>${filas}<tr class="total"><td>Total del mes</td><td>${nf.format(tot.ECOPAIS)}</td><td>${nf.format(tot.DIESEL)}</td></tr></tbody></table></div></div>`
-      : '<div class="result-body"><span class="muted-small">Sin despachos en este mes.</span></div>'}</div>`;
+      <tbody>${filas}<tr class="total"><td>Total</td><td>${nf.format(tot.ECOPAIS)}</td><td>${nf.format(tot.DIESEL)}</td></tr></tbody></table></div></div>`
+      : '<div class="result-body"><span class="muted-small">Sin despachos en estas fechas.</span></div>'}</div>`;
   }
 
   /* ---------------- RESUMEN DEL MES ---------------- */
+
+  function renderActas() {
+    const d = state.datos;
+    $("actasTitle").textContent = "Diferencias de actas · " + d.titulo;
+    const mal = avisoRango();
+    if (mal) { $("actasContent").innerHTML = mal; return; }
+    const reg = d.registros.actas || {};
+    const vol = ["C", "E", "C@1", "E@1"];
+    const cols = ["C", "E", "G", "F", "C@1", "E@1", "G@1", "F@1"];
+    // Los días sin volúmenes salen como "SI" en la hoja, pero no hay nada que comparar.
+    const dias = diasRango().filter((f) => reg[f] && vol.some((c) => tieneValor(reg[f][c]) && reg[f][c] !== 0));
+    if (!dias.length) { $("actasContent").innerHTML = `<div class="empty-state">No hay datos para comparar: ${esc(textoRango())}.</div>`; return; }
+    const malos = dias.filter((f) => reg[f].F !== "SI" || reg[f]["F@1"] !== "SI");
+    $("actasContent").innerHTML = `
+      <p class="muted"><strong>${esc(textoRango())}</strong> · ${dias.length} día${dias.length === 1 ? "" : "s"} con datos · ${malos.length
+        ? `<span class="bad-text">Revisar: día ${malos.map((f) => Number(f.slice(8))).join(", ")}</span>`
+        : '<span class="ok-text">Todo concuerda</span>'}</p>
+      <div class="table-wrap"><table><thead><tr><th>Día</th>${["Ecopaís", "Diésel"].map((p) => `<th>${p} Accuload</th><th>${p} facturado</th><th>${p} diferencia</th><th>${p} ¿concuerda?</th>`).join("")}</tr></thead>
+      <tbody>${dias.map((f) => `<tr><td>${esc(f.slice(8))}</td>${cols.map((c) => celda(reg[f][c])).join("")}</tr>`).join("")}</tbody></table></div>`;
+  }
 
   function renderMes() {
     const d = state.datos;
@@ -805,14 +898,14 @@
       { t: "Actas diésel", s: "actas", c: "F@1" }
     ];
     const tieneDatos = (f) => r.existencias[f] && ["B", "D", "F"].some((c) => r.existencias[f][c] !== "");
-    const filas = diasDelMes(d).filter(tieneDatos).map((f) => `<tr><td>${esc(f.slice(8))}</td>${col.map((c) => {
+    const filas = diasRango().filter(tieneDatos).map((f) => `<tr><td>${esc(f.slice(8))}</td>${col.map((c) => {
       const v = r[c.s] && r[c.s][f] ? r[c.s][f][c.c] : "";
       return `<td class="${v === "NO" ? "bad" : ""}">${esc(fmt(v))}</td>`;
     }).join("")}</tr>`).join("");
     const diaria = filas
-      ? `<h3>Valores diarios</h3><div class="table-wrap"><table><thead><tr><th>Día</th>${col.map((c) => `<th>${esc(c.t)}</th>`).join("")}</tr></thead><tbody>${filas}</tbody></table></div>`
-      : `<div class="empty-state">Todavía no hay días con existencias registradas.</div>`;
-    $("mesContent").innerHTML = diaria + tabla("Balance mensual", d.balance) + tabla("Resumen de consumo por comercializadora", d.consumo);
+      ? `<h3>Valores diarios · ${esc(textoRango())}</h3><div class="table-wrap"><table><thead><tr><th>Día</th>${col.map((c) => `<th>${esc(c.t)}</th>`).join("")}</tr></thead><tbody>${filas}</tbody></table></div>`
+      : `<div class="empty-state">No hay días con existencias registradas en estas fechas.</div>`;
+    $("mesContent").innerHTML = (avisoRango() || diaria) + tabla("Balance mensual (todo el mes)", d.balance) + tabla("Resumen de consumo por comercializadora (todo el mes)", d.consumo);
   }
 
   function tabla(titulo, filas) {
@@ -888,7 +981,18 @@
     });
     $("closeMonthButton").addEventListener("click", cerrarMes);
 
-    $("diaDate").addEventListener("change", renderDia);
+    document.querySelectorAll("[data-rango]").forEach((caja) => {
+      caja.innerHTML = `<label class="field"><span>Desde</span><input type="date" data-extremo="desde"></label>
+        <label class="field"><span>Hasta</span><input type="date" data-extremo="hasta"></label>
+        <button class="button button-light" type="button">Todo el mes</button>`;
+      caja.addEventListener("change", (e) => cambiarRango(e.target.dataset.extremo, e.target.value));
+      caja.querySelector("button").addEventListener("click", () => {
+        if (!state.datos) return;
+        const dias = diasDelMes(state.datos);
+        state.rangos[state.vista] = { desde: dias[0], hasta: dias[dias.length - 1] };
+        render();
+      });
+    });
     $("searchForm").addEventListener("submit", (e) => { e.preventDefault(); buscar(false); });
     $("clearButton").addEventListener("click", () => {
       state._listarTodos = false;
