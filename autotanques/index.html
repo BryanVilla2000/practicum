@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#12345a">
+  <meta name="description" content="Sondeo e inspección de autotanques y vehículos de GLP del depósito La Toma.">
+  <title>Autotanques · Sondeo y consulta</title>
+  <link rel="manifest" href="./manifest.json">
+  <link rel="icon" type="image/png" href="./assets/icon-192.png">
+  <link rel="apple-touch-icon" sizes="180x180" href="./assets/apple-touch-icon.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand-mark" aria-hidden="true">AT</div>
+      <div>
+        <p class="eyebrow">DEPÓSITO LA TOMA</p>
+        <h1>Autotanques</h1>
+        <p class="header-subtitle">Sondeo, inspección técnica visual y consulta</p>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div class="toolbar">
+      <div id="connectionStatus" class="status">Comprobando conexión…</div>
+      <div class="toolbar-right">
+        <label class="month-picker"><span>Mes</span><select id="monthSelect" aria-label="Mes que desea ver"></select></label>
+        <button id="refreshButton" class="button button-light" type="button">↻ Sincronizar</button>
+      </div>
+    </div>
+    <p id="dataInfo" class="data-info" aria-live="polite"></p>
+
+    <section id="homeView" class="panel view">
+      <div id="sinConfigurar" class="notice hidden">La app todavía no está conectada: falta pegar la URL /exec de Apps Script en <strong>config.js</strong>.</div>
+      <p class="eyebrow eyebrow-blue">MENÚ PRINCIPAL</p>
+      <h2>¿Qué desea hacer?</h2>
+      <div class="module-grid">
+        <button class="module-card module-card-strong" type="button" data-view="cldh">
+          <span class="module-icon">+</span>
+          <span class="module-copy"><strong>Registrar autotanque</strong><small>Sondeo, sellos, volúmenes e inspección visual CLDH</small></span>
+          <span class="module-arrow">›</span>
+        </button>
+        <button class="module-card module-card-strong" type="button" data-view="glp">
+          <span class="module-icon">+</span>
+          <span class="module-copy"><strong>Registrar vehículo GLP</strong><small>Inspección técnica visual de vehículos con cilindros</small></span>
+          <span class="module-arrow">›</span>
+        </button>
+        <button class="module-card" type="button" data-view="resultados">
+          <span class="module-icon">R</span>
+          <span class="module-copy"><strong>Resultados de autotanques</strong><small>Papeleta contra varilla a 60 °F y diferencias</small></span>
+          <span class="module-arrow">›</span>
+        </button>
+        <button class="module-card" type="button" data-view="inspecciones">
+          <span class="module-icon">I</span>
+          <span class="module-copy"><strong>Inspecciones visuales</strong><small>CLDH y GLP: quién cumple y qué le falta</small></span>
+          <span class="module-arrow">›</span>
+        </button>
+        <button class="module-card" type="button" data-view="buscar">
+          <span class="module-icon">B</span>
+          <span class="module-copy"><strong>Buscar vehículo</strong><small>Por placa, propietario, conductor o guía</small></span>
+          <span class="module-arrow">›</span>
+        </button>
+      </div>
+    </section>
+
+    <section id="registroView" class="panel view hidden">
+      <div class="section-topline">
+        <div>
+          <p class="eyebrow eyebrow-blue">REGISTRO</p>
+          <h2><span id="registroTitle">Registro</span></h2>
+          <p class="muted"><span id="registroSub"></span></p>
+        </div>
+        <button class="button button-light back-home" type="button">← Menú</button>
+      </div>
+      <div id="registroAviso" class="notice hidden"></div>
+      <div class="form-row">
+        <label class="field"><span>Fecha</span><input id="regDate" type="date"></label>
+        <label class="field"><span>Clave de registro</span><input id="regKey" type="password" autocomplete="current-password" placeholder="Clave"></label>
+        <label class="check"><input id="regRemember" type="checkbox"> Recordar en este dispositivo</label>
+      </div>
+      <form id="regForm" autocomplete="off" novalidate></form>
+      <div id="regGuardados"></div>
+      <details class="danger-zone">
+        <summary>Cierre de mes</summary>
+        <p class="muted">El mes se cierra solo al empezar el día 2 del mes siguiente. Se guarda una copia en la carpeta Histórico de Drive y las hojas quedan limpias. Use este botón solo si necesita cerrar antes.</p>
+        <button id="closeMonthButton" class="button button-danger" type="button">Cerrar el mes ahora</button>
+      </details>
+    </section>
+
+    <section id="resultadosView" class="panel view hidden">
+      <div class="section-topline">
+        <div>
+          <p class="eyebrow eyebrow-blue">CONSULTA</p>
+          <h2>Resultados de autotanques</h2>
+          <p class="muted">Diferencia = volumen por varilla a 60 °F en La Toma − volumen a 60 °F de la papeleta.</p>
+        </div>
+        <button class="button button-light back-home" type="button">← Menú</button>
+      </div>
+      <div class="form-row" data-rango></div>
+      <div id="resultadosContent"></div>
+    </section>
+
+    <section id="inspeccionesView" class="panel view hidden">
+      <div class="section-topline">
+        <div>
+          <p class="eyebrow eyebrow-blue">CONSULTA</p>
+          <h2>Inspecciones visuales</h2>
+          <p class="muted">Vehículos revisados y requisitos que no cumplen.</p>
+        </div>
+        <button class="button button-light back-home" type="button">← Menú</button>
+      </div>
+      <div class="form-row" data-rango></div>
+      <div class="form-row">
+        <label class="field"><span>Tipo</span><select id="inspTipo"><option value="sondeos">Autotanques CLDH</option><option value="glp">Vehículos GLP</option></select></label>
+        <label class="check"><input id="inspNo" type="checkbox"> Solo los que no cumplen</label>
+      </div>
+      <div id="inspeccionesContent"></div>
+    </section>
+
+    <section id="buscarView" class="panel view hidden">
+      <div class="section-topline">
+        <div>
+          <p class="eyebrow eyebrow-blue">CONSULTA</p>
+          <h2>Buscar vehículo</h2>
+          <p class="muted">Busca en las fechas elegidas, tanto en autotanques como en GLP.</p>
+        </div>
+        <button class="button button-light back-home" type="button">← Menú</button>
+      </div>
+      <div class="form-row" data-rango></div>
+      <form id="searchForm" class="search-form">
+        <label for="searchInput">Placa, propietario, conductor o guía</label>
+        <input id="searchInput" type="search" autocomplete="off" placeholder="Ej.: LAA3218">
+        <div class="search-actions">
+          <button class="button button-primary" type="submit">Buscar</button>
+          <button id="clearButton" class="button button-outline" type="button">Limpiar</button>
+        </div>
+      </form>
+      <div id="buscarContent" class="results"></div>
+    </section>
+
+    <div id="message" class="message hidden" role="status"></div>
+  </main>
+
+  <footer>Autotanques · Depósito La Toma</footer>
+
+  <script src="./config.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
