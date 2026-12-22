@@ -203,7 +203,7 @@
   function filaComp(i, c) {
     return `<div class="comp"><b>${i + 1}</b>
       <label class="field"><input data-vol ${NUM} placeholder="Galones" aria-label="Volumen del compartimiento ${i + 1}" value="${esc(c ? c.volumen : "")}"></label>
-      <label class="field"><input data-sello ${NUM} placeholder="Sello" aria-label="Sello del compartimiento ${i + 1}" value="${esc(c ? c.sello : "")}"></label></div>`;
+      <label class="field"><input data-sello type="text" readonly tabindex="-1" placeholder="Sello" aria-label="Sello del compartimiento ${i + 1}" value="${esc(c ? c.sello : "")}"></label></div>`;
   }
 
   function pintarForm() {
@@ -228,9 +228,9 @@
       ${glp ? "" : `
       <fieldset class="group"><legend>Sellos y volumen por compartimiento</legend>
         <div class="group-grid">${campo("selloValvula", "Sello de válvula", r.selloValvula, NUM)}</div>
-        <p class="muted-small">Los sellos de los compartimientos se numeran solos a partir del de la válvula; puede cambiarlos.</p>
-        <div id="comps">${Array.from({ length: Math.max(4, comp.length) }, (_, i) => filaComp(i, comp[i])).join("")}</div>
-        <button id="masComp" class="button button-light button-small" type="button">+ Compartimiento</button>
+        <div id="comps">${Array.from({ length: comp.length || 4 }, (_, i) => filaComp(i, comp[i])).join("")}</div>
+        <button id="masComp" class="button button-light button-small" type="button">+ Agregar compartimiento</button>
+        <button id="menosComp" class="button button-outline button-small" type="button">− Quitar el último</button>
       </fieldset>
       <fieldset class="group"><legend>Medición</legend><div class="group-grid">
         ${campo("temperatura", "Temperatura °F", r.temperatura, NUM)}
@@ -313,8 +313,7 @@
   function numerarSellos() {
     const base = numero(val("selloValvula"));
     $("comps").querySelectorAll("[data-sello]").forEach((inp, i) => {
-      if (inp.value && inp.value !== inp.dataset.auto) return;
-      inp.value = inp.dataset.auto = base === "" || !isFinite(base) ? "" : String(base + 1 + i);
+      inp.value = base === "" || !isFinite(base) ? "" : String(base + 1 + i);
     });
   }
 
@@ -330,11 +329,9 @@
         selloValvula: numero(val("selloValvula")), temperatura: numero(val("temperatura")), factor: numero(val("factor")) });
       if (!d.producto) return falta("Elija el producto.", form.elements.producto);
       const filas = Array.from($("comps").children).map((c) => ({ v: c.querySelector("[data-vol]"), s: c.querySelector("[data-sello]") }));
-      const usados = filas.map((x) => Number(x.v.value) > 0);
-      const n = usados.lastIndexOf(true) + 1;
-      if (!n) return falta("Escriba el volumen de los compartimientos.", filas[0].v);
-      if (usados.slice(0, n).includes(false)) return falta("Hay un compartimiento vacío en medio.", filas[usados.indexOf(false)].v);
-      d.compartimientos = filas.slice(0, n).map((x) => ({ volumen: Number(x.v.value), sello: numero(x.s.value) }));
+      const vacio = filas.findIndex((x) => !(Number(x.v.value) > 0));
+      if (vacio >= 0) return falta("Falta el volumen del compartimiento " + (vacio + 1) + ". Si no lo tiene, quítelo.", filas[vacio].v);
+      d.compartimientos = filas.map((x) => ({ volumen: Number(x.v.value), sello: numero(x.s.value) }));
       if (d.temperatura === "") return falta("Escriba la temperatura.", form.elements.temperatura);
       if (!(d.factor >= 0.9 && d.factor <= 1.1)) return falta("Revise el factor volumétrico (debe estar cerca de 1, por ejemplo 0.98835).", form.elements.factor);
     }
@@ -548,7 +545,15 @@
         const n = $("comps").children.length;
         if (n >= 8) { aviso("Máximo 8 compartimientos.", true); return; }
         $("comps").insertAdjacentHTML("beforeend", filaComp(n));
-        numerarSellos();
+        // Sigue la numeración del último, sin tocar los sellos ya guardados.
+        const sellos = $("comps").querySelectorAll("[data-sello]");
+        const previo = numero(n ? sellos[n - 1].value : val("selloValvula"));
+        sellos[n].value = previo === "" ? "" : String(previo + 1);
+      }
+      if (id === "menosComp") {
+        if ($("comps").children.length < 2) { aviso("Debe quedar al menos un compartimiento.", true); return; }
+        $("comps").lastElementChild.remove();
+        calcular();
       }
       if (id === "cancelar" && !state.ocupado) { limpiarForm(); aviso("Ingreso cancelado: no se guardó nada."); }
     });
