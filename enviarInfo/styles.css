@@ -172,3 +172,12 @@ footer { padding: 0 16px 25px; text-align: center; color: #8491a1; font-size: 10
 .esc-num:hover, .esc-num:focus-visible { background: #1d5d9155; outline: none; }
 .esc-num.dudoso { border-color: #d89b2b; background: #d89b2b33; }
 .field input.esc-destino { border-color: var(--blue); box-shadow: 0 0 0 3px #1d5d9133; }
+
+/* Informe leído: documento arriba y valores para revisar */
+.esc-panel.informe { position: static; }
+.esc-panel.informe .esc-visor { position: sticky; top: 8px; z-index: 5; max-height: 34vh; box-shadow: var(--shadow); }
+.esc-panel.informe h3 { margin: 20px 0 10px; color: var(--navy); }
+.esc-marca { position: absolute; border: 2px solid #c62828; border-radius: 4px; background: #c6282818; pointer-events: none; }
+.field input.inf-ok { border-color: #1b8a5a; }
+.field input.inf-duda { border-color: #d89b2b; background: #fff8ea; }
+#escInforme input { scroll-margin-top: 40vh; }

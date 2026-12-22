@@ -1034,5 +1034,31 @@
     });
   }
 
+  // Lo que necesita el lector de informes escaneados (escaner.js).
+  const datosDe = (f) => [state.activo, state.anterior].find((d) => d && d.clave === f.slice(0, 7)) || null;
+  window.APP_FISC = {
+    fondos: () => (state.activo && state.activo.fondos) || {},
+    preparar: async (f) => {
+      const ant = state.activo && state.activo.mesAnterior;
+      if (ant && ant.clave === f.slice(0, 7)) await cargarAnterior();
+    },
+    campo: (seccion, id) => {
+      const s = state.activo && state.activo.esquema.find((x) => x.id === seccion);
+      return s ? s.campos.find((c) => c.id === id) : null;
+    },
+    registro: (f, seccion) => {
+      const d = datosDe(f), ant = state.activo && state.activo.mesAnterior;
+      // Del mes anterior solo mientras siga abierto para completarse.
+      if (!d || (d !== state.activo && !(ant && ant.clave === d.clave))) return null;
+      return (d.registros[seccion] && d.registros[seccion][f]) || null;
+    },
+    guardar: async ({ fecha, seccion, valores }) => {
+      if (state.ocupado) return false;
+      const clave = claveRegistro();
+      return clave ? enviar({ accion: "guardarSeccion", clave, fecha, seccion, valores }, null, "Guardado en el Google Sheet.") : false;
+    },
+    terminado: (texto) => { volverAlInicio(); aviso(texto); }
+  };
+
   iniciar();
 })();
