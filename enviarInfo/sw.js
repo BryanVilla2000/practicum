@@ -1,6 +1,6 @@
 // Service Worker de la app de Fiscalización (carpeta enviarInfo).
 // Solo administra sus propias cachés (prefijo enviar-info-) para no borrar las del portal principal.
-const CACHE_NAME = "enviar-info-v18";
+const CACHE_NAME = "enviar-info-v19";
 const APP_FILES = [
   "./",
   "./index.html",
@@ -10,9 +10,9 @@ const APP_FILES = [
   "./informe.js",
   "./escaner.js",
   "./manifest.json",
-  "./assets/icon-192.png",
-  "./assets/icon-512.png",
-  "./assets/apple-touch-icon.png"
+  "./assets/fiscalizacion-192.png",
+  "./assets/fiscalizacion-512.png",
+  "./assets/fiscalizacion-apple.png"
 ];
 
 self.addEventListener("install", event => {
