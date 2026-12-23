@@ -137,6 +137,12 @@ footer { padding: 0 16px 25px; text-align: center; color: #8491a1; font-size: 10
 .esc-barra { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .esc-barra strong { flex: 1 1 140px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; color: var(--navy); }
 .esc-panel p { margin: 8px 0; }
+.esc-progreso { display: flex; align-items: center; gap: 10px; margin: 0 0 10px; }
+.esc-progreso progress { flex: 1; min-width: 0; height: 12px; appearance: none; -webkit-appearance: none; border: 0; border-radius: 6px; overflow: hidden; background: var(--line); }
+.esc-progreso progress::-webkit-progress-bar { background: var(--line); }
+.esc-progreso progress::-webkit-progress-value { background: var(--blue); border-radius: 6px; transition: width .3s; }
+.esc-progreso progress::-moz-progress-bar { background: var(--blue); border-radius: 6px; }
+.esc-progreso span { min-width: 42px; text-align: right; font-size: 13px; font-weight: 700; color: var(--navy); }
 .esc-visor { max-height: 42vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; background: #e9eef4; }
 .esc-hoja { position: relative; }
 .esc-hoja canvas { display: block; width: 100%; height: auto; }

@@ -42,7 +42,8 @@
     const w = await window.Tesseract.createWorker("spa", 1, {
       workerPath: base + "tesseract/worker.min.js",
       corePath: base + "tesseract",
-      langPath: base + "tesseract"
+      langPath: base + "tesseract",
+      logger: alAvanzar
     });
     return w;
   }
@@ -187,9 +188,10 @@
   }
 
   /** Lista de ventas: se lee entera y otra vez solo las columnas de números. */
-  async function leerTabla(canvas) {
+  async function leerTabla(canvas, alMedio) {
     const limpia = limpiar(canvas, 3), a = 0.03, b = 0.45;
     const lineas = await leerLineas(canvas, "6", limpia);
+    alMedio();
     const tira = lienzo(limpia.width * (b - a), limpia.height);
     tira.getContext("2d").drawImage(limpia, -limpia.width * a, 0);
     return { lineas, tira: await reconocer(tira, "6", "0123456789.", a, b - a) };
@@ -236,6 +238,33 @@
   function estado(texto, error) {
     $("escEstado").textContent = texto;
     $("escEstado").classList.toggle("bad-text", !!error);
+    $("escProgreso").classList.add("hidden");
+  }
+
+  // Barra de progreso (0 a 1). El tramo es la parte de la barra que ocupa la lectura en curso.
+  let avanzado = 0, tramo = [0, 0];
+
+  function pintarAvance(p) {
+    avanzado = Math.max(avanzado, Math.min(1, p)); // nunca retrocede
+    const n = Math.round(avanzado * 100);
+    $("escBarra").value = n;
+    $("escPorcentaje").textContent = n + " %";
+  }
+
+  function avance(desde, hasta, texto) {
+    if (texto) estado(texto);
+    tramo = [desde, hasta];
+    $("escProgreso").classList.remove("hidden");
+    pintarAvance(desde);
+  }
+
+  /** Avisos de tesseract: carga del lector y lectura de cada imagen. */
+  function alAvanzar(m) {
+    if ($("escProgreso").classList.contains("hidden")) return;
+    const partes = { "loading tesseract core": [0, 0.4], "loading language traineddata": [0.4, 0.9], "initializing api": [0.9, 1], "recognizing text": [0, 1] }[m.status];
+    if (!partes) return;
+    const k = partes[0] + (partes[1] - partes[0]) * (m.progress || 0);
+    pintarAvance(tramo[0] + (tramo[1] - tramo[0]) * k);
   }
 
   async function mostrarPagina() {
@@ -270,7 +299,8 @@
     const mio = ++turno;
     $("escPanel").classList.remove("hidden");
     $("escNombre").textContent = archivo.name;
-    estado("Abriendo el documento…");
+    avanzado = 0;
+    avance(0, 0.02, "Abriendo el documento…");
     try {
       const nuevo = await (/pdf$/i.test(archivo.type) || /\.pdf$/i.test(archivo.name) ? abrirPdf(archivo) : abrirImagen(archivo));
       if (mio !== turno) { nuevo.cerrar(); return; }
@@ -316,11 +346,15 @@
     const cancelable = () => { if (!vigente()) throw new Error("cancelado"); };
     try {
       informe = { leyendo: true };
-      estado("Preparando el lector… la primera vez tarda un poco.");
+      avance(0.02, 0.1, "Preparando el lector… la primera vez tarda un poco.");
+      await obtenerLector();
+      cancelable();
       const hojas = [], giros = {};
       let ultimo = 270, deLado = false;
       for (let n = 1; n <= doc.paginas; n++) {
-        estado("Leyendo el documento… página " + n + " de " + doc.paginas);
+        // La lectura va del 10 % al 95 %, en partes iguales por página.
+        const enPagina = (k) => 0.1 + 0.85 * (n - 1 + k) / doc.paginas;
+        avance(enPagina(0), enPagina(0), "Leyendo el documento… página " + n + " de " + doc.paginas);
         let { canvas } = await doc.dibujar(n, 0);
         cancelable();
         const lado = textoDeLado(canvas);
@@ -328,12 +362,13 @@
         // Cada hoja puede venir derecha o de lado: se prueba hasta reconocer el encabezado.
         const orden = lado ? [ultimo, (ultimo + 180) % 360] : [0, ultimo, (ultimo + 180) % 360];
         let tipo = "", cab = "";
-        for (const g of orden) {
+        for (const [i, g] of orden.entries()) {
           if (g) canvas = (await doc.dibujar(n, g)).canvas;
           cancelable();
           $("escHoja").innerHTML = "";
           $("escHoja").appendChild(canvas);
           $("escPagina").textContent = "Página " + n + " de " + doc.paginas;
+          avance(enPagina(0.1 + 0.1 * i), enPagina(0.2 + 0.1 * i));
           cab = textoDe(await leerLineas(encabezado(canvas), "6"));
           cancelable();
           tipo = INF.tipoHoja(cab);
@@ -350,8 +385,13 @@
           if (f && previas.includes(f)) continue;
         }
         const hoja = { pag: n, tipo };
-        if (tipo === "ventas") Object.assign(hoja, await leerTabla((await doc.dibujar(n, giros[n], 3507)).canvas));
-        else hoja.lineas = await leerLineas(canvas, "6");
+        const ventas = tipo === "ventas";
+        avance(enPagina(0.4), enPagina(ventas ? 0.7 : 1));
+        if (ventas) {
+          const grande = (await doc.dibujar(n, giros[n], 3507)).canvas;
+          cancelable();
+          Object.assign(hoja, await leerTabla(grande, () => { if (vigente()) avance(enPagina(0.7), enPagina(1)); }));
+        } else hoja.lineas = await leerLineas(canvas, "6");
         cancelable();
         hojas.push(hoja);
       }
@@ -361,6 +401,8 @@
       const previo = INF.interpretarDespachos(hojas, [], {});
       const fecha = (r && r.fecha) || (previo && previo.grupos.length ? previo.fecha || await pedirFecha(mio) : "");
       if (!fecha) { if (!vigente()) return true; informe = null; return false; }
+      if (!vigente()) return true;
+      avance(0.96, 1, "Comparando con el Google Sheet…");
       await FISC.preparar(fecha);
       cancelable();
       const destinos = FISC.destinos(fecha), d = INF.interpretarDespachos(hojas, destinos, FISC.aprendidos());
