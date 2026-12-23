@@ -1,6 +1,6 @@
 // Service Worker de la app de Autotanques (carpeta autotanques).
 // Solo administra sus propias cachés (prefijo autotanques-) para no borrar las del portal principal.
-const CACHE_NAME = "autotanques-v4";
+const CACHE_NAME = "autotanques-v5";
 const APP_FILES = [
   "./",
   "./index.html",
@@ -8,9 +8,9 @@ const APP_FILES = [
   "./config.js",
   "./app.js",
   "./manifest.json",
-  "./assets/icon-192.png",
-  "./assets/icon-512.png",
-  "./assets/apple-touch-icon.png"
+  "./assets/autotanques-192.png",
+  "./assets/autotanques-512.png",
+  "./assets/autotanques-apple.png"
 ];
 
 self.addEventListener("install", event => {
